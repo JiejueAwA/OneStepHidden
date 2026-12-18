@@ -73,8 +73,8 @@ source_prop = build.read_module_prop()
 check(source_prop.get("id") == "onekeyhidden", "module id stays onekeyhidden")
 check(source_prop.get("name") == "d3Ck's OneStepHidden", "module display name is d3Ck's OneStepHidden")
 check(source_prop.get("author") == "ds & d3Ck", "module author is ds & d3Ck")
-check(source_prop.get("version") == "v1.0.0", "module version is v1.0.0")
-check(source_prop.get("versionCode") == "10000", "module versionCode is 10000")
+check(bool(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", source_prop.get("version", ""))), "module version has vX.Y.Z format")
+check(source_prop.get("versionCode", "").isdigit() and int(source_prop.get("versionCode", "0")) > 0, "module versionCode is a positive integer")
 
 flat_expected = {
     "01-zygisksu.zip": "zygisksu",

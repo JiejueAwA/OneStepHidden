@@ -12,6 +12,11 @@ fi
 . "$OKH_HOME/bin/common.sh"
 . "$OKH_HOME/bin/fusehide.sh"
 
+# Refuse to install an older package once a newer GitHub Release exists. This
+# runs before any state cleanup or child-module action so a rejected install
+# leaves the current installation untouched.
+okh_enforce_latest_release
+
 # Update mode is decided from the modules that were active before this install
 # started. Keeping the three baseline modules is the marker of an existing
 # installation; a previous OneStepHidden state marker is not required.
@@ -309,6 +314,16 @@ else
     # PIF, TEESimulator and PathMask when their gates allow.
     OKH_TOTAL_STEPS=$((6 + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
 fi
+
+# Before installing Zygisk Next, mark NyaZygisk / ReZygisk for KernelSU removal
+# and keep going. NyaZygisk shares id zygisksu with Zygisk Next; the following
+# ksud install of Zygisk Next replaces that slot. ReZygisk (id rezygisk) keeps
+# its remove marker and is pruned on the next boot.
+if ! okh_mark_conflicting_zygisk_modules; then
+    okh_fatal "无法标记卸载冲突的 Zygisk 模块，已取消安装"
+fi
+printf 'CONFLICT_ZYGISK_MODULES=%s\n' "${CONFLICT_ZYGISK_MARKED:-none}" >> "$OKH_STATE_DIR/selection.env"
+
 OKH_STEP=0
 
 okh_begin_step() {

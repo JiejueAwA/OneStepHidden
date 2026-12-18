@@ -223,6 +223,43 @@ for _core_hider in "zygisksu|Zygisk Next" "hma_oss_zygisk|HMA-OSS Zygisk" "playi
     fi
 done
 
+# --- Release version gate helpers ------------------------------------------
+assert_eq "version 1.0.0 < 1.0.1" "$(okh_compare_versions 'v1.0.0' 'v1.0.1')" "lt"
+assert_eq "version 1.0.1 == 1.0.1" "$(okh_compare_versions '1.0.1' 'v1.0.1')" "eq"
+assert_eq "version 1.0.1 > 1.0.0" "$(okh_compare_versions 'v1.0.1' 'v1.0.0')" "gt"
+assert_eq "version 1.10.0 > 1.2.0 numerically" "$(okh_compare_versions 'v1.10.0' 'v1.2.0')" "gt"
+if ! okh_compare_versions 'v1.0' 'v1.0.1' >/dev/null 2>&1; then
+    pass "version compare rejects malformed version"
+else
+    fail "version compare rejects malformed version"
+fi
+assert_eq "release tag extracted from pretty JSON" "$(okh_parse_release_tag_from_json '{
+  "url": "https://api.github.com/...",
+  "tag_name": "v1.2.3",
+  "name": "v1.2.3"
+}')" "v1.2.3"
+assert_eq "missing tag yields empty" "$(okh_parse_release_tag_from_json '{"message":"Not Found"}')" ""
+
+# --- NyaZygisk / ReZygisk conflict detection --------------------------------
+for _conflict in "zygisksu|NyaZygisk" "rezygisk|ReZygisk" "some_id|Nya Zygisk" "another_id|rezygisk-next"; do
+    _c_id=${_conflict%%|*}
+    _c_name=${_conflict#*|}
+    if okh_is_conflicting_zygisk_module "$_c_id" "$_c_name"; then
+        pass "conflicting Zygisk recognized: $_c_id / $_c_name"
+    else
+        fail "conflicting Zygisk recognized: $_c_id / $_c_name"
+    fi
+done
+for _not_conflict in "zygisksu|Zygisk Next" "zygisk_shamiko|Shamiko" "zygisk-assistant|Zygisk Assistant" "zygisk_fusehide|Zygisk - FuseHide" "zygisk_next_alt|Zygisk Next Alt"; do
+    _n_id=${_not_conflict%%|*}
+    _n_name=${_not_conflict#*|}
+    if ! okh_is_conflicting_zygisk_module "$_n_id" "$_n_name"; then
+        pass "normal module not marked conflicting: $_n_id"
+    else
+        fail "normal module wrongly marked conflicting: $_n_id"
+    fi
+done
+
 # --- KMI parsing ------------------------------------------------------------
 assert_eq "KMI android14-6.1" "$(okh_kmi_from_uname '6.1.75-android14-11-g0c3559bcd85-ab14529422')" "android14-6.1"
 assert_eq "KMI android15-6.6" "$(okh_kmi_from_uname '6.6.30-android15-8-gdeadbeef')" "android15-6.6"

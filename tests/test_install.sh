@@ -22,6 +22,7 @@ trap cleanup EXIT
 mkdir -p "$STAGE" "$MOCK_BIN"
 cp -a "$ROOT/src/." "$STAGE/"
 cp -a "$ROOT/payload" "$STAGE/payload"
+CURRENT_VERSION=$(sed -n 's/^version=//p' "$STAGE/module.prop" | head -n 1 | tr -d '\r')
 
 cat > "$MOCK_BIN/getprop" <<'STUB'
 #!/usr/bin/env bash
@@ -89,6 +90,9 @@ target="$OKH_ADB_DIR/modules_update/$id"
 rm -rf "$target"
 mkdir -p "$target"
 /usr/bin/unzip -oq "$zip" -d "$target" || exit 1
+if [ -e "$OKH_ADB_DIR/modules/$id/remove" ]; then
+    printf 'ksud saw remove marker for %s\n' "$id" >> "$MOCK_LOG"
+fi
 if [ -f "$OKH_ADB_DIR/modules/$id/module.prop" ]; then
     # Emulate KernelSU's active-module metadata update, including the fact that
     # the installer removes an active disable/remove marker on update.
@@ -99,8 +103,14 @@ fi
 printf '%s\n' "- simulated installed $id"
 STUB
 
+cat > "$MOCK_BIN/am" <<'STUB'
+#!/usr/bin/env bash
+printf 'am %s\n' "$*" >> "$MOCK_LOG"
+exit 0
+STUB
+
 chmod +x "$MOCK_BIN/getprop" "$MOCK_BIN/uname" "$MOCK_BIN/chown" \
-    "$MOCK_BIN/chcon" "$MOCK_BIN/restorecon" "$MOCK_BIN/ksud"
+    "$MOCK_BIN/chcon" "$MOCK_BIN/restorecon" "$MOCK_BIN/ksud" "$MOCK_BIN/am"
 export PATH="$MOCK_BIN:$PATH"
 export KSU=true ARCH=arm64 API=35 BOOTMODE=true
 export KSU_KERNEL_VER_CODE=12000 KSU_VER_CODE=12000
@@ -108,6 +118,7 @@ export OKH_ADB_DIR="$TMP/data/adb"
 export OKH_USER_ROOT="$TMP/data"
 export OKH_BOOTCONFIG_PATH="$TMP/bootconfig"
 export OKH_CMDLINE_PATH="$TMP/cmdline"
+export OKH_LATEST_RELEASE_FILE="$TMP/latest-release.json"
 
 PASS=0
 FAIL=0
@@ -179,6 +190,7 @@ reset_fixture() {
     : > "$MOCK_LOG"
     printf '%s\n' "$kernel" > "$MOCK_UNAME"
     write_props "$manuf" "$brand" "$rel" "$soc" "$platform" "$product_board" "$bl" "$raw_bl"
+    set_latest_release "$CURRENT_VERSION"
 }
 
 add_active_module() {
@@ -186,6 +198,10 @@ add_active_module() {
     mkdir -p "$OKH_ADB_DIR/modules/$id"
     printf 'id=%s\nname=%s\nversion=v1.0.0\nversionCode=1\nauthor=test\ndescription=test fixture\n' "$id" "$name" \
         > "$OKH_ADB_DIR/modules/$id/module.prop"
+}
+
+set_latest_release() {
+    printf '{"url":"https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest","tag_name":"%s","name":"%s"}\n' "$1" "$1" > "$OKH_LATEST_RELEASE_FILE"
 }
 
 install_baseline_active() {
@@ -595,6 +611,49 @@ expect_grep "N warning explains unavailable KMI payload" "$TMP/install.out" '当
 expect_grep "N PathMask action turned off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
 expect_grep "N installed PathMask remains old fixture version" "$OKH_ADB_DIR/modules/pathmask/module.prop" '^version=v1\.0\.0$'
 expect_no_file "N PathMask not staged for update" "$OKH_ADB_DIR/modules_update/pathmask"
+
+echo "== Scenario O: package version below GitHub latest -> open releases/latest and refuse =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+set_latest_release 'v9.9.9'
+mkdir -p "$OKH_ADB_DIR/onekeyhidden"
+printf 'keep-before-rejected-install\n' > "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
+run_install
+if [ "$INSTALL_RC" -ne 0 ]; then pass "O old package rejected with nonzero exit"; else fail "O old package unexpectedly installed"; fi
+if [ -z "$(sed -n 's/^ksud install //p' "$MOCK_LOG")" ]; then pass "O no child module changed before rejection"; else fail "O child install occurred: $(ksud_sequence)"; fi
+expect_grep "O output explains package is below GitHub latest" "$TMP/install.out" '低于 GitHub 最新 Release v9\.9\.9'
+expect_grep "O opens GitHub releases/latest in browser" "$MOCK_LOG" '^am start -a android\.intent\.action\.VIEW -d https://github\.com/JiejueAwA/OneStepHidden/releases/latest$'
+expect_value "O existing state marker untouched by rejected install" "$OKH_ADB_DIR/onekeyhidden/fusehide_configured" "keep-before-rejected-install"
+expect_no_file "O no install.complete written" "$OKH_ADB_DIR/onekeyhidden/install.complete"
+expect_no_file "O no update_only written" "$OKH_ADB_DIR/onekeyhidden/update_only"
+
+echo "== Scenario Q: fresh install with NyaZygisk (id zygisksu) + ReZygisk -> mark remove then install ZN =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+add_active_module zygisksu "NyaZygisk"
+add_active_module rezygisk "ReZygisk"
+add_active_module zygisk_shamiko "Shamiko"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "Q installation continues after marking conflicting Zygisk modules"; else fail "Q rc=$INSTALL_RC"; tail -n 40 "$TMP/install.out"; fi
+expect_file "Q ReZygisk remove marker retained for next boot" "$OKH_ADB_DIR/modules/rezygisk/remove"
+expect_grep "Q ksud saw NyaZygisk remove marker before ZN install" "$MOCK_LOG" '^ksud saw remove marker for zygisksu$'
+expect_grep "Q NyaZygisk zygisksu slot is replaced by real Zygisk Next" "$OKH_ADB_DIR/modules/zygisksu/module.prop" '^name=Zygisk Next$'
+expect_no_file "Q NyaZygisk remove marker consumed by ZN install" "$OKH_ADB_DIR/modules/zygisksu/remove"
+expect_no_grep "Q normal Shamiko is not marked for removal" "$MOCK_LOG" '^ksud saw remove marker for zygisk_shamiko$'
+expect_no_file "Q Shamiko remove marker not created" "$OKH_ADB_DIR/modules/zygisk_shamiko/remove"
+expect_grep "Q selection records ReZygisk slot" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^CONFLICT_ZYGISK_MODULES=.*rezygisk'
+expect_grep "Q selection records NyaZygisk zygisksu slot" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^CONFLICT_ZYGISK_MODULES=.*zygisksu'
+if [ "$(ksud_sequence)" = "$EXPECTED_A" ]; then pass "Q full fresh install order still succeeds"; else fail "Q order: $(ksud_sequence)"; fi
+
+echo "== Scenario R: update mode marks ReZygisk; failed online version lookup warns and continues =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+install_baseline_active
+add_active_module rezygisk "ReZygisk"
+printf '{}\n' > "$OKH_LATEST_RELEASE_FILE"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "R lookup failure does not block offline update"; else fail "R rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
+expect_grep "R output warns version gate was skipped" "$TMP/install.out" '跳过版本门禁'
+expect_file "R ReZygisk marked for removal before update" "$OKH_ADB_DIR/modules/rezygisk/remove"
+expect_grep "R selection records ReZygisk conflict" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^CONFLICT_ZYGISK_MODULES=rezygisk$'
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip " ]; then pass "R update continues for installed baseline"; else fail "R order: $(ksud_sequence)"; fi
 
 printf '\nPASS=%s FAIL=%s\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -19,7 +19,10 @@ import build  # noqa: E402
 import release_meta  # noqa: E402
 
 REPO = "ExampleOwner/OneStepHidden"
-TAG = "v1.0.0"
+_PROP = build.read_module_prop()
+TAG = _PROP["version"]
+VERSION_CODE = int(_PROP["versionCode"])
+ARTIFACT = build.artifact_name(TAG)
 
 
 class ReleaseMetadataTests(unittest.TestCase):
@@ -38,8 +41,8 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_release_artifact_name_and_update_pointer(self) -> None:
-        self.assertEqual(self.release_zip.name, "OneStepHidden-v1.0.0.zip")
-        self.assertTrue((self.out / "OneStepHidden-v1.0.0.zip.sha256").is_file())
+        self.assertEqual(self.release_zip.name, ARTIFACT)
+        self.assertTrue((self.out / f"{ARTIFACT}.sha256").is_file())
         with ZipFile(self.release_zip) as archive:
             prop = build.read_module_prop_bytes(archive.read("module.prop").decode("utf-8"))
         self.assertEqual(prop["id"], "onekeyhidden")
@@ -60,12 +63,14 @@ class ReleaseMetadataTests(unittest.TestCase):
             update,
             {
                 "version": TAG,
-                "versionCode": 10000,
-                "zipUrl": f"https://github.com/{REPO}/releases/download/{TAG}/OneStepHidden-v1.0.0.zip",
+                "versionCode": VERSION_CODE,
+                "zipUrl": f"https://github.com/{REPO}/releases/download/{TAG}/{ARTIFACT}",
                 "changelog": f"https://raw.githubusercontent.com/{REPO}/{TAG}/CHANGELOG.md",
             },
         )
-        self.assertIn("首次发布", notes)
+        expected_notes = release_meta.extract_release_notes((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), TAG)
+        self.assertEqual(notes, expected_notes)
+        self.assertGreater(len(notes.strip()), 10)
         self.assertFalse(notes.startswith("—"), "release notes exclude the heading date/decoration")
         self.assertNotIn("## ", notes)
         update_path, notes_path = release_meta.write_release_metadata(REPO, TAG, self.out / "meta", self.release_zip)
@@ -83,7 +88,7 @@ class ReleaseMetadataTests(unittest.TestCase):
 
     def test_tag_must_match_module_prop(self) -> None:
         with self.assertRaises(SystemExit):
-            release_meta.create_release_metadata(REPO, "v1.0.1", self.release_zip)
+            release_meta.create_release_metadata(REPO, "v999.0.0", self.release_zip)
 
     def test_local_build_without_update_json_is_rejected_for_release(self) -> None:
         with self.assertRaises(SystemExit):

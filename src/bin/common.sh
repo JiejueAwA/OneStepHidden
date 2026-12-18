@@ -18,6 +18,10 @@ OKH_TRICKY_DIR=${OKH_TRICKY_DIR:-$OKH_ADB_DIR/tricky_store}
 OKH_PIF_PROP=${OKH_PIF_PROP:-$OKH_ADB_DIR/pif.prop}
 OKH_BOOTCONFIG_PATH=${OKH_BOOTCONFIG_PATH:-/proc/bootconfig}
 OKH_CMDLINE_PATH=${OKH_CMDLINE_PATH:-/proc/cmdline}
+OKH_LATEST_RELEASE_API=${OKH_LATEST_RELEASE_API:-https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest}
+OKH_LATEST_RELEASE_URL=${OKH_LATEST_RELEASE_URL:-https://github.com/JiejueAwA/OneStepHidden/releases/latest}
+# Tests can point this at a local JSON file; empty means query the API above.
+OKH_LATEST_RELEASE_FILE=${OKH_LATEST_RELEASE_FILE:-}
 
 # NoMount v2.3.1 contains GKI LKMs for 5.10 and newer only. Hybrid Mount also
 # carries an android-4.14 backend, so it is the fallback below this boundary.
@@ -63,6 +67,112 @@ okh_getprop() {
     getprop "$1" 2>/dev/null | head -n 1 | tr -d '\r'
 }
 
+okh_version_triplet() {
+    printf '%s' "$1" | tr -d '\r' | sed -n 's/^[vV]*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\)$/\1 \2 \3/p'
+}
+
+# Print lt / eq / gt for two vX.Y.Z (or X.Y.Z) versions; return 1 if either is
+# not a three-part numeric version.
+okh_compare_versions() {
+    _okh_va=$(okh_version_triplet "$1")
+    _okh_vb=$(okh_version_triplet "$2")
+    [ -n "$_okh_va" ] || return 1
+    [ -n "$_okh_vb" ] || return 1
+
+    _okh_amaj=${_okh_va%% *}
+    _okh_arest=${_okh_va#* }
+    _okh_amin=${_okh_arest%% *}
+    _okh_apat=${_okh_arest#* }
+    _okh_bmaj=${_okh_vb%% *}
+    _okh_brest=${_okh_vb#* }
+    _okh_bmin=${_okh_brest%% *}
+    _okh_bpat=${_okh_brest#* }
+
+    if [ "$_okh_amaj" -lt "$_okh_bmaj" ]; then
+        printf 'lt\n'
+    elif [ "$_okh_amaj" -gt "$_okh_bmaj" ]; then
+        printf 'gt\n'
+    elif [ "$_okh_amin" -lt "$_okh_bmin" ]; then
+        printf 'lt\n'
+    elif [ "$_okh_amin" -gt "$_okh_bmin" ]; then
+        printf 'gt\n'
+    elif [ "$_okh_apat" -lt "$_okh_bpat" ]; then
+        printf 'lt\n'
+    elif [ "$_okh_apat" -gt "$_okh_bpat" ]; then
+        printf 'gt\n'
+    else
+        printf 'eq\n'
+    fi
+}
+
+okh_fetch_latest_release_json() {
+    if [ -n "$OKH_LATEST_RELEASE_FILE" ]; then
+        [ -r "$OKH_LATEST_RELEASE_FILE" ] && cat "$OKH_LATEST_RELEASE_FILE" 2>/dev/null
+        return 0
+    fi
+
+    _okh_json=""
+    if command -v curl >/dev/null 2>&1; then
+        _okh_json=$(curl -fsSL --connect-timeout 8 --max-time 20 \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'User-Agent: OneStepHidden' \
+            "$OKH_LATEST_RELEASE_API" 2>/dev/null)
+    fi
+    if [ -z "$_okh_json" ] && command -v busybox >/dev/null 2>&1; then
+        _okh_json=$(busybox wget -T 15 -qO - \
+            --header='Accept: application/vnd.github+json' \
+            --header='User-Agent: OneStepHidden' \
+            "$OKH_LATEST_RELEASE_API" 2>/dev/null)
+    fi
+    if [ -z "$_okh_json" ] && command -v wget >/dev/null 2>&1; then
+        _okh_json=$(wget -T 15 -qO - \
+            --header='Accept: application/vnd.github+json' \
+            --header='User-Agent: OneStepHidden' \
+            "$OKH_LATEST_RELEASE_API" 2>/dev/null)
+    fi
+    printf '%s\n' "$_okh_json"
+}
+
+okh_parse_release_tag_from_json() {
+    printf '%s\n' "$1" | tr '\r\n' '  ' | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+}
+
+# Installation version gate: if this package is older than the latest GitHub
+# Release, open the latest-release page in a browser and refuse to install.
+# A failed / invalid online lookup only warns; the offline package still works.
+okh_enforce_latest_release() {
+    _okh_local_version=$(sed -n 's/^version=//p' "$OKH_HOME/module.prop" 2>/dev/null | head -n 1 | tr -d '\r')
+    [ -n "$_okh_local_version" ] || return 0
+
+    _okh_json=$(okh_fetch_latest_release_json)
+    _okh_latest_tag=$(okh_parse_release_tag_from_json "$_okh_json")
+    if [ -z "$_okh_latest_tag" ]; then
+        okh_emit "! 无法获取 GitHub 最新 Release 版本，跳过版本门禁并继续安装（当前包 $_okh_local_version）"
+        okh_log "release gate skipped: latest release lookup failed or had no tag_name"
+        return 0
+    fi
+
+    _okh_cmp=$(okh_compare_versions "$_okh_local_version" "$_okh_latest_tag") || _okh_cmp=""
+    if [ -z "$_okh_cmp" ]; then
+        okh_emit "! 无法比较当前包 $_okh_local_version 与 GitHub 最新 Release $_okh_latest_tag，跳过版本门禁并继续安装"
+        okh_log "release gate skipped: unparseable version local=$_okh_local_version latest=$_okh_latest_tag"
+        return 0
+    fi
+
+    if [ "$_okh_cmp" = "lt" ]; then
+        okh_emit "! 当前安装包 $_okh_local_version 低于 GitHub 最新 Release $_okh_latest_tag"
+        okh_emit "! 将打开最新 Release 页面并拒绝安装：$OKH_LATEST_RELEASE_URL"
+        okh_log "release gate rejected local=$_okh_local_version latest=$_okh_latest_tag"
+        if command -v am >/dev/null 2>&1; then
+            am start -a android.intent.action.VIEW -d "$OKH_LATEST_RELEASE_URL" >/dev/null 2>&1 || true
+        fi
+        okh_fatal "安装已拒绝：请从 GitHub 最新 Release 页面下载 $_okh_latest_tag 或更新版本后再安装"
+    fi
+
+    okh_emit "- GitHub 最新 Release: $_okh_latest_tag；当前包 $_okh_local_version，版本门禁通过"
+    return 0
+}
+
 # True when the active modules directory contains this module and it is not
 # pending removal. Disabled modules still count as installed; update mode
 # preserves their disable marker after replacing files.
@@ -70,6 +180,49 @@ okh_module_installed() {
     [ -n "${1:-}" ] || return 1
     [ -f "$OKH_MODULES_DIR/$1/module.prop" ] || return 1
     [ ! -e "$OKH_MODULES_DIR/$1/remove" ] || return 1
+    return 0
+}
+
+# NyaZygisk deliberately uses module id zygisksu, so name/id together are needed.
+# ReZygisk uses id rezygisk. These conflict with the Zygisk Next we install.
+okh_is_conflicting_zygisk_module() {
+    _okh_text=$(printf '%s %s' "$1" "$2" | tr '[:upper:]' '[:lower:]' | tr -d '\r _-')
+    case "$_okh_text" in
+        *nyazygisk*|*rezygisk*) return 0 ;;
+    esac
+    return 1
+}
+
+# Mark every active NyaZygisk/ReZygisk module for removal by KernelSU, then
+# return 0 so the caller can continue installing Zygisk Next. Sets
+# CONFLICT_ZYGISK_MARKED to a comma-separated list of module directory names.
+okh_mark_conflicting_zygisk_modules() {
+    CONFLICT_ZYGISK_MARKED=""
+    for _okh_dir in "$OKH_MODULES_DIR"/*; do
+        [ -d "$_okh_dir" ] || continue
+        _okh_prop="$_okh_dir/module.prop"
+        [ -r "$_okh_prop" ] || continue
+        _okh_id=$(sed -n 's/^id=//p' "$_okh_prop" 2>/dev/null | head -n 1 | tr -d '\r')
+        _okh_name=$(sed -n 's/^name=//p' "$_okh_prop" 2>/dev/null | head -n 1 | tr -d '\r')
+        [ -n "$_okh_id" ] || _okh_id=${_okh_dir##*/}
+        if okh_is_conflicting_zygisk_module "$_okh_id" "$_okh_name"; then
+            _okh_slot=${_okh_dir##*/}
+            if [ ! -e "$_okh_dir/remove" ]; then
+                if ! : > "$_okh_dir/remove" 2>/dev/null; then
+                    okh_emit "! 无法为冲突 Zygisk 模块 $_okh_name（目录 $_okh_slot）写入卸载标记"
+                    okh_log "failed to mark conflicting zygisk module slot=$_okh_slot id=$_okh_id name=$_okh_name"
+                    return 1
+                fi
+            fi
+            okh_emit "- 检测到冲突 Zygisk 模块：$_okh_name（目录 $_okh_slot），已标记卸载，继续安装 Zygisk Next"
+            okh_log "marked conflicting zygisk module for removal slot=$_okh_slot id=$_okh_id name=$_okh_name"
+            if [ -n "$CONFLICT_ZYGISK_MARKED" ]; then
+                CONFLICT_ZYGISK_MARKED="$CONFLICT_ZYGISK_MARKED,$_okh_slot"
+            else
+                CONFLICT_ZYGISK_MARKED=$_okh_slot
+            fi
+        fi
+    done
     return 0
 }
 

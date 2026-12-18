@@ -1,15 +1,15 @@
-# d3Ck's OneStepHidden v1.0.0
+# d3Ck's OneStepHidden v1.0.1
 
-作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10000` ｜ 本地项目目录：`OneKeyHidden/`
+作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10001` ｜ 本地项目目录：`OneKeyHidden/`
 
 给 **KernelSU / SukiSU（及其 KSU 分支）** 用的一键安装、配置模块。把下面的 ZIP 当成普通模块刷入，重启一次；首次开机后它会自己完成 PIF 联网配置和 FuseHide 首次注入配置。
 
-**直接刷这个文件：** `dist/OneStepHidden-v1.0.0.zip`  
-校验值在旁边的 `dist/OneStepHidden-v1.0.0.zip.sha256`。`payload/` 是已经打进 ZIP 的原始模块包，**不要单独解压或刷 `payload/` 里的 ZIP**。
+**直接刷这个文件：** `dist/OneStepHidden-v1.0.1.zip`  
+校验值在旁边的 `dist/OneStepHidden-v1.0.1.zip.sha256`。`payload/` 是已经打进 ZIP 的原始模块包，**不要单独解压或刷 `payload/` 里的 ZIP**。
 
 ## 使用
 
-1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.0.zip`。
+1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.1.zip`；已安装 v1.0.0 的话也可直接在管理器里检查更新到 v1.0.1。
 2. 等安装脚本输出「安装和初始配置完成」，**重启设备**。本模块不会自动重启。
 3. 重启后保持联网一小会儿，让 PIF 后台任务拉取最新随机模板；它不会弹窗，也不会阻塞开机。
 4. 查看 `/data/adb/onekeyhidden/selection.env` 可确认本机条件和选择结果；查看 `install.log` / `pif.log` 可排查失败。
@@ -33,6 +33,35 @@
 | 9 | NoMount 或 Hybrid Mount | NoMount v2.3.1 / Hybrid Mount 6.2.6 | **条件选择**，二选一；始终放在最后安装 |
 
 带「跳过」的步骤不会出现在实际执行中，因此总步骤是动态的（6～9 步）。HMA-OSS 的配置按你的要求先不管；它的安装器本身可能会装自己的管理器，这是上游包的行为。
+
+### 安装前的 GitHub 最新 Release 版本门禁
+
+在清理状态、标记模块或调用 `ksud` 之前，脚本先读取本包 `module.prop` 的 `version`，并访问：
+
+```text
+https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
+```
+
+从 `tag_name` 取得 GitHub 最新 Release 版本（例如 `v1.0.1`），与本包版本按 `vX.Y.Z` 数字比较：
+
+- 本包版本**低于** GitHub 最新 Release：打印两者版本，执行 `am start -a android.intent.action.VIEW -d https://github.com/JiejueAwA/OneStepHidden/releases/latest` 打开最新 Release 页面，然后 `abort` **拒绝安装**。
+- 本包版本**等于或高于**最新 Release：版本门禁通过，继续正常安装/更新。
+- 无法访问 GitHub、API 返回无 `tag_name`、tag 不是三段数字版本：只打印警告并继续离线安装，不阻止本地安装。
+- 门禁在状态清理前执行；被拒绝时不会改动现有模块、状态标记或子模块。
+
+本门禁从 v1.0.1 开始生效；v1.0.0 旧包没有这段代码。v1.0.1 发布后，别人再刷旧 v1.0.0 ZIP 时会被 v1.0.1 的脚本拒绝并跳浏览器；已装好的 v1.0.0 仍由 KernelSU 按 `updateJson` 正常提示更新到 v1.0.1。
+
+### NyaZygisk / ReZygisk 冲突处理
+
+在预检完成、真正开始安装 Zygisk Next 之前，扫描 `/data/adb/modules/*`：
+
+- **NyaZygisk**：它的模块 ID 也是 `zygisksu`，所以必须结合 `name` 判断；命中 `nyazygisk` / `nya_zygisk` 时处理。
+- **ReZygisk**：ID 通常是 `rezygisk`；按 ID 或名称包含 `rezygisk` 识别。
+- 对每个命中的已安装目录写入 KernelSU 的卸载标记 `remove`（空文件），打印并记录日志，然后**继续安装** Zygisk Next，不会在标记后终止。
+- NyaZygisk 和 Zygisk Next 共用 `zygisksu` 目录：随后的 Zygisk Next 安装会替换该目录并让 KernelSU 消费掉这个 `remove` 标记，最终得到真正的 Zygisk Next。
+- ReZygisk 的目录/ID 不同，`remove` 标记保留到下次重启，由 KernelSU 清理；当前安装流程继续安装 Zygisk Next 及其他模块。
+- 正常 Zygisk Next、Shamiko、Zygisk Assistant、FuseHide 等不会命中该检测，不会误标卸载。
+- 命中的目录名写入 `selection.env` 的 `CONFLICT_ZYGISK_MODULES`（无冲突为 `none`）。
 
 ### 路径清理模块（Printx_Rubbish）
 
@@ -238,7 +267,7 @@ PIF_NETWORK_WAIT_SECONDS=300
    ```sh
    git init -b main
    git add .
-   git commit -m "release: d3Ck's OneStepHidden v1.0.0"
+   git commit -m "release: d3Ck's OneStepHidden v1.0.1"
    git remote add origin https://github.com/OWNER/REPO.git
    git push -u origin main
    ```
@@ -249,16 +278,16 @@ PIF_NETWORK_WAIT_SECONDS=300
 
 ### 每次发新版本
 
-1. 修改 `src/module.prop`：`version=v1.0.1`（示例）并把 `versionCode` 增大。当前是 `10000`，以后每次发布必须更大，不能重复或回退。版本号只接受 `v数字.数字.数字`。
-2. 在 `CHANGELOG.md` 顶部添加同名的二级标题小节，例如 `## v1.0.1 — 2026-01-01`，下面写本版变更。tag 必须和 `module.prop` 的 `version` 完全一致；Release 说明会取这个 tag 对应的小节。
+1. 修改 `src/module.prop`：`version=v1.0.2`（示例）并把 `versionCode` 增大。当前是 `10001`，以后每次发布必须更大，不能重复或回退。版本号只接受 `v数字.数字.数字`。
+2. 在 `CHANGELOG.md` 顶部添加同名的二级标题小节，例如 `## v1.0.2 — 2026-01-01`，下面写本版变更。tag 必须和 `module.prop` 的 `version` 完全一致；Release 说明会取这个 tag 对应的小节。
 3. 提交并推送到 `main`，然后打 tag 并推送：
 
    ```sh
    git add src/module.prop CHANGELOG.md
-   git commit -m "release: v1.0.1"
+   git commit -m "release: v1.0.2"
    git push origin main
-   git tag v1.0.1
-   git push origin v1.0.1
+   git tag v1.0.2
+   git push origin v1.0.2
    ```
 
 推送 `v*` tag 后，[release.yml](.github/workflows/release.yml) 会自动：
@@ -269,7 +298,7 @@ PIF_NETWORK_WAIT_SECONDS=300
 4. `gh release create --draft` → 上传 ZIP 和 `.sha256` → `gh release edit --draft=false --latest`。每个 Release 只有一个 `.zip` 资产。
 5. 发布成功后更新滚动分支 `release-meta` 中的 `update.json`。
 
-发布后的 Release 资产示例：`OneStepHidden-v1.0.1.zip`、`OneStepHidden-v1.0.1.zip.sha256`。更新检查文件位于：
+发布后的 Release 资产示例：`OneStepHidden-v1.0.2.zip`、`OneStepHidden-v1.0.2.zip.sha256`。更新检查文件位于：
 
 ```text
 https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json
@@ -279,10 +308,10 @@ https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json
 
 ```json
 {
-  "version": "v1.0.1",
-  "versionCode": 10001,
-  "zipUrl": "https://github.com/OWNER/REPO/releases/download/v1.0.1/OneStepHidden-v1.0.1.zip",
-  "changelog": "https://raw.githubusercontent.com/OWNER/REPO/v1.0.1/CHANGELOG.md"
+  "version": "v1.0.2",
+  "versionCode": 10002,
+  "zipUrl": "https://github.com/OWNER/REPO/releases/download/v1.0.2/OneStepHidden-v1.0.2.zip",
+  "changelog": "https://raw.githubusercontent.com/OWNER/REPO/v1.0.2/CHANGELOG.md"
 }
 ```
 
@@ -354,11 +383,11 @@ bash tests/test_selection.sh
 bash tests/test_install.sh
 ```
 
-`test_package.py` 默认**不重建**产物，而是直接检查 `dist/` 与当前 `src/`、`README.md` 是否逐字节一致，避免陈旧 ZIP 蒙混过关；需要临时重建设置时可加 `--rebuild`。`test_release.py` 用临时目录测试带仓库与不带仓库两种构建、`update.json`、版本说明提取、tag 匹配、校验和篡改拒绝等。其余测试覆盖：厂商/联发科判定、BL 原始 bootconfig/cmdline 优先与 ro.boot 回退、BL 隐藏类模块识别（PIF/TEESim 不算专门 BL 隐藏模块、禁用的 Shamiko 不算）、临时 Root/伪回锁在全新安装与更新模式下均跳过 TEESim/PIF/PathMask、更新模式只更新已安装子集、不新增缺失模块、FuseHide 排除、配置不重写、旧挂载变体不切换、禁用标记保留、无匹配 KMI 载荷时保留旧 PathMask、Printx_Rubbish 始终安装且原交互安装器被移除、KMI 解析、内核阈值边界、属性文件编辑、18 个载荷的 SHA-256、条件开关、安装顺序、子模块失败的 fail-fast、FuseHide 快照内容与一次性标记（含 BL 跳过时仍生效）、PIF 首次成功/前两次失败后成功/全部失败/联网探测超时仍继续、`spoofVendingSdk=true` 与 `spoofVendingBuild=false`、`service.sh` 后台启动与跳过、卸载只清理自身状态，以及最终 ZIP 的 CRC/路径/源码一致性/嵌套载荷校验。
+`test_package.py` 默认**不重建**产物，而是直接检查 `dist/` 与当前 `src/`、`README.md` 是否逐字节一致，避免陈旧 ZIP 蒙混过关；需要临时重建设置时可加 `--rebuild`。`test_release.py` 用临时目录测试带仓库与不带仓库两种构建、`update.json`、版本说明提取、tag 匹配、校验和篡改拒绝等。其余测试覆盖：GitHub 最新 Release 版本门禁（低于时打开 browser、拒绝安装且不改状态；查询失败时警告并继续）、NyaZygisk/ReZygisk 的识别与 `remove` 标记（NyaZygisk 的 `zygisksu` ID 不误判为普通 Zygisk Next，Shamiko 等不误标，标记后继续安装）、厂商/联发科判定、BL 原始 bootconfig/cmdline 优先与 ro.boot 回退、BL 隐藏类模块识别（PIF/TEESim 不算专门 BL 隐藏模块、禁用的 Shamiko 不算）、临时 Root/伪回锁在全新安装与更新模式下均跳过 TEESim/PIF/PathMask、更新模式只更新已安装子集、不新增缺失模块、FuseHide 排除、配置不重写、旧挂载变体不切换、禁用标记保留、无匹配 KMI 载荷时保留旧 PathMask、Printx_Rubbish 始终安装且原交互安装器被移除、KMI 解析、内核阈值边界、属性文件编辑、18 个载荷的 SHA-256、条件开关、安装顺序、子模块失败的 fail-fast、FuseHide 快照内容与一次性标记（含 BL 跳过时仍生效）、PIF 首次成功/前两次失败后成功/全部失败/联网探测超时仍继续、`spoofVendingSdk=true` 与 `spoofVendingBuild=false`、`service.sh` 后台启动与跳过、卸载只清理自身状态，以及最终 ZIP 的 CRC/路径/源码一致性/嵌套载荷校验。
 
 ## 已验证与未验证
 
 - 已在本机对照随附 2026-12-18 各原始 ZIP 的安装脚本、服务脚本和源码核实配置路径/字段：Zygisk Next WebUI 的读取逻辑、TEESimulator-RS 的 `soter_*` 标志、PIF 的 `autopif.sh`/`pif.prop`/`zygisk.cpp`、FuseHide 的 `HideConfigStore.kt`/`HideConfig.kt`/`core/state.hpp`，以及 KernelSU 的 `ksud module install` 流程。
 - 已在 Windows Git Bash 上用假的 `ksud`、`getprop`、`uname`、`chown`、`chcon`、`restorecon` 和假 `/data` 跑通完整编排与失败分支；真实载荷仍参与校验和解包。
-- Release 脚手架与 `update.json` 生成已在本机模拟仓库 `ExampleOwner/OneStepHidden` 测试；**尚未在真实 GitHub 上触发 Actions、创建 tag 或发布 Release**，首次上传后请先在 Actions 页确认运行环境和 `gh` 发布步骤。
+- 真实仓库 `JiejueAwA/OneStepHidden` 已启用 Workflow 写权限和不可变 Release；`v1.0.0` 已通过 GitHub Actions 完成构建、测试、Release 发布和 `release-meta/update.json` 更新，并经发布资产 SHA-256 与 ZIP 内 `updateJson` 校验。v1.0.1 起新增的版本门禁在 Actions 测试中通过本地 latest-release JSON 注入验证；真实联网查询只在手机上安装时使用。
 - **没有连接真实 Android 设备做刷入/重启实测。** 真机上 HMA-OSS 的 `pm install`、NoMount 的内核 LKM 加载、PIF 访问官网的实时结果以及不同 ROM 的 MediaProvider SELinux 行为可能各有差异；首次真机使用请保留日志，并确保有可恢复的 boot 镜像。

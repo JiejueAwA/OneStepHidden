@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Validate and build the d3Ck's OneStepHidden KernelSU module ZIP.
 
-The module id stays `onekeyhidden`. When a GitHub repository slug is supplied
-(`--repo OWNER/REPO`, or ONESTEPHIDDEN_REPO / GITHUB_REPOSITORY in the
-environment), the built ZIP's module.prop gets an `updateJson` pointing at that
-repository's rolling `release-meta` branch. A local build without a repository
-omits updateJson rather than embedding a placeholder URL.
+The module id stays `onekeyhidden`. Every normal build embeds an `updateJson`
+pointing at the official repository's rolling `release-meta` branch, matching
+the GitHub Release build. `--repo OWNER/REPO` (or ONESTEPHIDDEN_REPO /
+GITHUB_REPOSITORY) overrides it for forks or testing.
 """
 
 from __future__ import annotations
@@ -27,7 +26,13 @@ DIST = ROOT / "dist"
 MODULE_ID = "onekeyhidden"
 MODULE_NAME = "d3Ck's OneStepHidden"
 MODULE_AUTHOR = "ds & d3Ck"
+DEFAULT_REPO = "JiejueAwA/OneStepHidden"
 UPDATE_BRANCH = "release-meta"
+MT_VERSION = "2.26.12"
+MT_APK_BASENAME = "MT2.26.12.apk"
+MT_SOURCE = ROOT / "mt" / MT_APK_BASENAME
+MT_ENTRY = f"mt/{MT_APK_BASENAME}"
+MT_SHA256 = "c33d39cc0e4809518b4dad22666cb710537eaf8b77488e81c2d1ca6a51184321"
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
 
@@ -35,6 +40,7 @@ REQUIRED_PAYLOAD = {
     "01-zygisksu.zip",
     "02-hma_oss_zygisk.zip",
     "03-hma_uidfake.zip",
+    "10-tee_auto_toolbox.zip",
     "04-playintegrityfix.zip",
     "05-tricky_store.zip",
     "06-printx_rubbish.zip",
@@ -73,8 +79,9 @@ def sha256_hex(data: bytes) -> str:
     return sha256(data).hexdigest()
 
 
-def artifact_name(version: str) -> str:
-    return f"OneStepHidden-{version}.zip"
+def artifact_name(version: str, with_mt: bool = False) -> str:
+    suffix = "-withMT" if with_mt else ""
+    return f"OneStepHidden-{version}{suffix}.zip"
 
 
 def update_json_url(repo_slug: str) -> str:
@@ -98,8 +105,14 @@ def read_module_prop() -> dict[str, str]:
     return read_module_prop_bytes()
 
 
-def module_prop_bytes(repo_slug: str | None) -> bytes:
-    """Return module.prop bytes with updateJson injected for a real repo only."""
+def module_prop_bytes(repo_slug: str | None = DEFAULT_REPO) -> bytes:
+    """Return module.prop bytes with updateJson injected; None uses the official repo.
+
+    An explicit empty string intentionally omits updateJson and is kept only as
+    a negative-test fixture; the command-line builder always uses a real repo.
+    """
+    if repo_slug is None:
+        repo_slug = DEFAULT_REPO
     lines = (SRC / "module.prop").read_text(encoding="utf-8").splitlines()
     lines = [line for line in lines if not line.startswith("updateJson=")]
     if repo_slug:
@@ -136,7 +149,7 @@ def verify_payload() -> dict[str, str]:
     return manifest
 
 
-def collect_entries() -> list[tuple[Path, str]]:
+def collect_entries(with_mt: bool = False) -> list[tuple[Path, str]]:
     entries: list[tuple[Path, str]] = []
     for path in sorted(SRC.rglob("*")):
         if path.is_file() and "__pycache__" not in path.parts:
@@ -147,6 +160,8 @@ def collect_entries() -> list[tuple[Path, str]]:
     for path in sorted(PAYLOAD.rglob("*")):
         if path.is_file():
             entries.append((path, path.relative_to(ROOT).as_posix()))
+    if with_mt:
+        entries.append((MT_SOURCE, MT_ENTRY))
     return entries
 
 
@@ -158,7 +173,13 @@ def add_entry(archive: ZipFile, path: Path, arcname: str, data: bytes | None = N
     archive.writestr(info, path.read_bytes() if data is None else data, compress_type=compression, compresslevel=9)
 
 
-def build_module(repo_slug: str | None = None, output_dir: Path | str | None = None) -> Path:
+def build_module(
+    repo_slug: str | None = None,
+    output_dir: Path | str | None = None,
+    with_mt: bool = False,
+) -> Path:
+    if repo_slug is None:
+        repo_slug = DEFAULT_REPO
     prop = read_module_prop()
     module_id = prop.get("id", "")
     version = prop.get("version", "")
@@ -174,6 +195,12 @@ def build_module(repo_slug: str | None = None, output_dir: Path | str | None = N
         fail(f"invalid versionCode: {prop.get('versionCode')!r}")
 
     verify_payload()
+    if with_mt:
+        if not MT_SOURCE.is_file():
+            fail(f"withMT source APK is missing: {MT_SOURCE}")
+        actual_mt = sha256_hex(MT_SOURCE.read_bytes())
+        if actual_mt != MT_SHA256:
+            fail(f"withMT APK SHA-256 mismatch: expected {MT_SHA256}, got {actual_mt}")
     for rel in REQUIRED_SOURCES:
         if not (SRC / rel).is_file():
             fail(f"missing source file: src/{rel}")
@@ -182,10 +209,10 @@ def build_module(repo_slug: str | None = None, output_dir: Path | str | None = N
     if unexpected_sources:
         fail(f"unexpected files under src/: {unexpected_sources}")
 
-    entries = collect_entries()
+    entries = collect_entries(with_mt=with_mt)
     target_dir = Path(output_dir) if output_dir is not None else DIST
     target_dir.mkdir(parents=True, exist_ok=True)
-    zip_name = artifact_name(version)
+    zip_name = artifact_name(version, with_mt=with_mt)
     output = target_dir / zip_name
     temp = target_dir / f".{zip_name}.tmp"
     if temp.exists():
@@ -206,6 +233,13 @@ def build_module(repo_slug: str | None = None, output_dir: Path | str | None = N
             fail("duplicate ZIP entries")
         if not all(name in names for name in REQUIRED_SOURCES):
             fail("ZIP is missing required source entries")
+        if with_mt:
+            if MT_ENTRY not in names:
+                fail("withMT ZIP is missing its bundled MT Manager APK")
+            if sha256_hex(archive.read(MT_ENTRY)) != MT_SHA256:
+                fail("bundled MT Manager APK hash mismatch after ZIP round-trip")
+        elif MT_ENTRY in names or any(name.startswith("mt/") for name in names):
+            fail("default ZIP unexpectedly bundles MT Manager")
         packed_prop = read_module_prop_bytes(archive.read("module.prop").decode("utf-8"))
         if packed_prop.get("id") != MODULE_ID or packed_prop.get("version") != version:
             fail("packed module.prop is inconsistent")
@@ -220,10 +254,11 @@ def build_module(repo_slug: str | None = None, output_dir: Path | str | None = N
     checksum_path.write_text(f"{digest}  {zip_name}\n", encoding="utf-8", newline="\n")
 
     print(f"Built: {output}")
+    print(f"Variant: {'withMT (bundled MT Manager)' if with_mt else 'default (no MT Manager APK)'}")
     print(f"Size:  {output.stat().st_size:,} bytes")
     print(f"Files: {len(entries)} entries ({len(REQUIRED_PAYLOAD)} verified payload files)")
     print(f"Name:  {module_prop.get('name')} | version={version} | versionCode={module_prop.get('versionCode')}")
-    print(f"Update URL: {module_prop.get('updateJson', '(omitted: local build without --repo)')}")
+    print(f"Update URL: {module_prop.get('updateJson', '(omitted)')}")
     print(f"SHA256: {digest}")
     return output
 
@@ -232,15 +267,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the d3Ck's OneStepHidden module ZIP")
     parser.add_argument(
         "--repo",
-        default=os.environ.get("ONESTEPHIDDEN_REPO") or os.environ.get("GITHUB_REPOSITORY") or "",
-        help="GitHub OWNER/REPO used for updateJson (default: ONESTEPHIDDEN_REPO or GITHUB_REPOSITORY)",
+        default=os.environ.get("ONESTEPHIDDEN_REPO") or os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO,
+        help=f"GitHub OWNER/REPO used for updateJson (default: ONESTEPHIDDEN_REPO, GITHUB_REPOSITORY, or {DEFAULT_REPO})",
     )
     parser.add_argument("--out-dir", type=Path, default=None, help="output directory (default: dist/)")
+    parser.add_argument("--with-mt", action="store_true", help="bundle MT Manager APK and build the -withMT variant")
     args = parser.parse_args(argv)
-    repo_slug = args.repo.strip() or None
-    if repo_slug and not REPO_RE.fullmatch(repo_slug):
+    repo_slug = args.repo.strip() or DEFAULT_REPO
+    if not REPO_RE.fullmatch(repo_slug):
         fail(f"invalid --repo value: {repo_slug!r} (expected OWNER/REPO)")
-    build_module(repo_slug=repo_slug, output_dir=args.out_dir)
+    build_module(repo_slug=repo_slug, output_dir=args.out_dir, with_mt=args.with_mt)
     return 0
 
 

@@ -305,5 +305,38 @@ assert_eq "other PIF properties preserved" "$(grep -c '^spoofVendingSdk=false$' 
 okh_set_prop_value "$PROP" NEW_KEY new-value
 assert_eq "missing property appended" "$(tail -n 1 "$PROP")" "NEW_KEY=new-value"
 
+# --- TEESimulator keybox boot auto-update default off ----------------------
+KBTMP="$TMPD/kbtest"
+okh_disable_teesim_keybox_autoupdate "$KBTMP/newdir"
+assert_eq "missing keybox_update.conf is created with enabled=0" "$(grep '^enabled=' "$KBTMP/newdir/keybox_update.conf")" "enabled=0"
+assert_eq "new keybox_update.conf has even no accidental enabled=1" "$(grep -c '^enabled=1' "$KBTMP/newdir/keybox_update.conf")" "0"
+
+KB2="$KBTMP/existing"
+mkdir -p "$KB2"
+cat > "$KB2/keybox_update.conf" <<'EOF'
+# user settings must survive
+enabled = 1
+source=custom
+custom_url=https://example.invalid/keybox
+interval_hours=12
+last_check_epoch=123
+installed_sha256=abc
+enabled=1
+EOF
+okh_disable_teesim_keybox_autoupdate "$KB2"
+assert_eq "existing enabled is replaced by enabled=0" "$(grep -c '^enabled=0$' "$KB2/keybox_update.conf")" "1"
+assert_eq "duplicate enabled lines are removed" "$(grep -Eic '^[[:space:]]*enabled[[:space:]]*=' "$KB2/keybox_update.conf")" "1"
+assert_eq "keybox update URL preserved" "$(grep -c '^custom_url=https://example.invalid/keybox$' "$KB2/keybox_update.conf")" "1"
+assert_eq "keybox interval preserved" "$(grep -c '^interval_hours=12$' "$KB2/keybox_update.conf")" "1"
+assert_eq "keybox installed hash preserved" "$(grep -c '^installed_sha256=abc$' "$KB2/keybox_update.conf")" "1"
+okh_disable_teesim_keybox_autoupdate "$KB2"
+assert_eq "disabling keybox boot auto-update is idempotent" "$(grep -c '^enabled=0$' "$KB2/keybox_update.conf")" "1"
+
+KB3="$KBTMP/no-enabled-key"
+mkdir -p "$KB3"
+printf 'source=yurikey\ninterval_hours=24\n' > "$KB3/keybox_update.conf"
+okh_disable_teesim_keybox_autoupdate "$KB3"
+assert_eq "missing enabled key is appended as enabled=0" "$(tail -n 1 "$KB3/keybox_update.conf")" "enabled=0"
+
 printf '\nPASS=%s FAIL=%s\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

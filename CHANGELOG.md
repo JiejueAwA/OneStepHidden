@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.2 — 2026-12-19
+
+- 本地 `python build.py` 默认使用 `JiejueAwA/OneStepHidden` 的 `updateJson`，与 GitHub Release 工作流一致；`--repo` / `ONESTEPHIDDEN_REPO` / `GITHUB_REPOSITORY` 可覆盖仓库。
+- 安装全新安装或更新 TEESimulator-RS 时，自动把 `/data/adb/tricky_store/keybox_update.conf` 的 `enabled` 写为 `0`，即默认关闭「证书自动更新 → 启动自动更新」，避免已注入的 keybox 被后台更新器覆盖；原有 `source`、`custom_url`、`interval_hours`、`installed_sha256` 等其他配置保留。
+- 该安全项是更新模式配置不重写规则的明确例外：更新模式仍不改写其他配置，但 TEESimulator 被更新时会强制把启动自动更新关掉；BL 回锁保护跳过 TEESimulator 时完全不触碰该配置。
+- 新增内置 `TEE_Auto-ToolBox_v1.0`（模块 ID `TEE_Auto-ToolBox`，versionCode `20261201`）：全新安装与更新模式都始终安装/更新（像 Printx_Rubbish 一样，旧环境升级也会收到这个新工具箱）。OneStepHidden 只安装其模块包，不写它的任何配置，由用户自行探索。
+- 安装开头新增音量键选择：未安装 MT 管理器时询问是否自动安装并配置；已安装 MT 管理器时只询问是否重新配置 MT2 目录，不重装。音量加＝是，音量减＝否，等待超时/无法读取音量键按否处理。
+- 选择“是”时生成 `/sdcard/<8位随机十六进制字符>-MT`，通过 MT 管理器自己的默认 SharedPreferences 键 `mt2_path` 写入（保留其他偏好），并创建对应目录；不迁移旧 `/sdcard/MT2` 中的文件。
+- 默认包不内置 MT 管理器 APK：选择“是”时从 MT 官网（`https://pan.mt2.cn/apk/26120347`）下载 `MT2.26.12.apk` 并校验 SHA-256 后 `pm install -r`；新增 `OneStepHidden-<版本>-withMT.zip` 内置同版本 APK（SHA-256 固定校验），可离线完成安装。MT 相关失败只警告，不阻断 OneStepHidden 主安装。
+
 ## v1.0.1 — 2026-12-19
 
 - 安装开始前检测 GitHub 最新 Release：如果当前安装包版本低于最新 Release，会打开最新 Release 页面（`/releases/latest`）并拒绝安装；同版本或更新版本继续；网络/解析失败只警告并继续离线安装。

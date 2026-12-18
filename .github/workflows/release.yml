@@ -29,6 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 build.py --repo "$RELEASE_REPO"
+          python3 build.py --repo "$RELEASE_REPO" --with-mt
 
       - name: Run test suite
         run: |
@@ -62,7 +63,9 @@ jobs:
             --notes-file "$RUNNER_TEMP/release-meta/release-notes.md"
           gh release upload "$TAG" \
             "dist/OneStepHidden-${TAG}.zip" \
-            "dist/OneStepHidden-${TAG}.zip.sha256"
+            "dist/OneStepHidden-${TAG}.zip.sha256" \
+            "dist/OneStepHidden-${TAG}-withMT.zip" \
+            "dist/OneStepHidden-${TAG}-withMT.zip.sha256"
 
       - name: Publish release
         env:

@@ -1,18 +1,21 @@
-# d3Ck's OneStepHidden v1.0.1
+# d3Ck's OneStepHidden v1.0.2
 
-作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10001` ｜ 本地项目目录：`OneKeyHidden/`
+作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10002` ｜ 本地项目目录：`OneKeyHidden/`
 
 给 **KernelSU / SukiSU（及其 KSU 分支）** 用的一键安装、配置模块。把下面的 ZIP 当成普通模块刷入，重启一次；首次开机后它会自己完成 PIF 联网配置和 FuseHide 首次注入配置。
 
-**直接刷这个文件：** `dist/OneStepHidden-v1.0.1.zip`  
-校验值在旁边的 `dist/OneStepHidden-v1.0.1.zip.sha256`。`payload/` 是已经打进 ZIP 的原始模块包，**不要单独解压或刷 `payload/` 里的 ZIP**。
+**默认版（不内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.2.zip`（校验值在旁边的 `.sha256`）
+**withMT 内置版（额外内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.2-withMT.zip`（校验值在旁边的 `.sha256`）
+两个包都包含 OneStepHidden 和所有常规子模块，只有是否内置 MT 管理器 APK 不同；`payload/` 是已经打进 ZIP 的原始模块包，**不要单独解压或刷 `payload/` 里的 ZIP**。
 
 ## 使用
 
-1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.1.zip`；已安装 v1.0.0 的话也可直接在管理器里检查更新到 v1.0.1。
+1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.2.zip`；已安装旧版的话也可直接在管理器里检查更新到 v1.0.2。
 2. 等安装脚本输出「安装和初始配置完成」，**重启设备**。本模块不会自动重启。
 3. 重启后保持联网一小会儿，让 PIF 后台任务拉取最新随机模板；它不会弹窗，也不会阻塞开机。
 4. 查看 `/data/adb/onekeyhidden/selection.env` 可确认本机条件和选择结果；查看 `install.log` / `pif.log` 可排查失败。
+
+安装一开始会通过音量键询问 MT 管理器设置（音量加＝是，音量减＝否，不加按键超时按否）：没有 MT 管理器时问是否自动安装并配置；已经安装了 MT 管理器时只问是否重新配置它的 MT2 目录，不会重装。详见下方「MT 管理器与 MT2 目录」。
 
 支持范围：仅 KernelSU/SukiSU 的 `arm64`、Android 12+（API 31+），并要求安装时系统已完成开机（`sys.boot_completed=1`）。KernelSU 内核版本码至少 `10940`，管理器/ksud 版本码至少 `11575`。**不支持 Magisk / APatch / recovery**：随附的 TEESimulator 包只有 KSU 构建，安装过程也直接调用 `ksud module install`。
 
@@ -30,9 +33,10 @@
 | 6 | PathMask | 2.8.3 | **条件安装**，必须匹配 KMI；BL 回锁保护时也跳过 |
 | 7 | Zygisk - FuseHide | 1.243 (243-f6a23c0) | 自动写入两项开关 |
 | 8 | 路径清理 Printx_Rubbish | V1.3.4_Steady (versionCode 22) | **始终安装**；原版 `A-循环清理乱拉屎的文件(夹)`，见下方说明 |
-| 9 | NoMount 或 Hybrid Mount | NoMount v2.3.1 / Hybrid Mount 6.2.6 | **条件选择**，二选一；始终放在最后安装 |
+| 9 | TEE_Auto-ToolBox | v1.0（versionCode 20261201） | **始终安装**（更新模式也安装/更新）；只装不配置，由用户自行探索 |
+| 10 | NoMount 或 Hybrid Mount | NoMount v2.3.1 / Hybrid Mount 6.2.6 | **条件选择**，二选一；始终放在最后安装 |
 
-带「跳过」的步骤不会出现在实际执行中，因此总步骤是动态的（6～9 步）。HMA-OSS 的配置按你的要求先不管；它的安装器本身可能会装自己的管理器，这是上游包的行为。
+带「跳过」的步骤不会出现在实际执行中，因此总步骤是动态的（7～10 步）。HMA-OSS 的配置按你的要求先不管；它的安装器本身可能会装自己的管理器，这是上游包的行为。
 
 ### 安装前的 GitHub 最新 Release 版本门禁
 
@@ -63,6 +67,26 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 - 正常 Zygisk Next、Shamiko、Zygisk Assistant、FuseHide 等不会命中该检测，不会误标卸载。
 - 命中的目录名写入 `selection.env` 的 `CONFLICT_ZYGISK_MODULES`（无冲突为 `none`）。
 
+### MT 管理器与 MT2 目录
+
+版本门禁通过后、清理状态之前会先询问 MT 管理器设置。用户用音量键选择：**音量加＝是，音量减＝否**；默认等待约 30 秒，超时或安装环境无法调用 `getevent`/`timeout` 时按否处理。
+
+- **未安装 MT 管理器**：询问「是否自动安装 MT 管理器并配置 MT2 目录到 `/sdcard/<随机字符>-MT`？」选“是”才安装并配置；选“否”完全不下载、不安装、不改偏好。
+- **已经安装 MT 管理器**（检测官方 `bin.mt.plus`，也兼容共存版 `bin.mt.plus.canary`）：只询问「是否重新配置 MT2 目录到新的 `/sdcard/<随机字符>-MT`？」，选“是”**只改 MT2 路径，不重装**，不会下载 APK；选“否”保持现有全部设置。
+- 随机目录形如 `/sdcard/a1b2c3d4-MT`，由 8 位随机十六进制字符和 `-MT` 组成；实际创建对应目录。不迁移旧 `/sdcard/MT2` 里的文件（与 MT 设置页的提示一致：原目录文件需手动移动）。
+- 配置时先 `am force-stop` MT 管理器，再修改它自己的默认 SharedPreferences：
+  `/data/user/0/<包名>/shared_prefs/<包名>_preferences.xml`，键为 **`mt2_path`**（MT 设置页「文件 → 自定义 MT2 目录」）。只替换/补齐这个字符串值，保留同文件里的其他偏好；写入后尽量恢复应用 UID 的属主、`0600` 权限和 SELinux 引用上下文。写入文件后重新打开 MT 管理器即可看到新目录。
+- **默认包不内置 MT 管理器 APK**。未安装 MT 且选“是”时，从 MT 官网 `https://pan.mt2.cn/apk/26120347` 下载 `MT2.26.12.apk`（版本 2.26.12，versionCode 26120347），校验固定 SHA-256 `c33d39cc0e4809518b4dad22666cb710537eaf8b77488e81c2d1ca6a51184321` 后执行 `pm install -r`。
+- **withMT 内置版**：`OneStepHidden-<版本>-withMT.zip` 内含 `mt/MT2.26.12.apk`（与官网文件同 SHA-256），选“是”时直接使用包内 APK，完全离线；同样先校验哈希再安装。默认版 ZIP 不包含任何 `mt/` 文件。
+- MT 相关操作在主安装/配置末尾执行；下载失败、哈希不匹配、`pm install` 失败或偏好写入失败都只警告并继续完成 OneStepHidden 安装。结果记录在 `selection.env` 的 `MT_MANAGER_FOUND`、`MT_MANAGER_PACKAGE`、`MT_MANAGER_CHOICE`、`MT_MANAGER_ACTION`、`MT_MANAGER_RESULT`、`MT2_PATH`。
+
+### TEE_Auto-ToolBox
+
+- 新增载荷 `payload/10-tee_auto_toolbox.zip`，来自工作区 `TEE_Auto-ToolBox_v1.0.zip`，模块 ID `TEE_Auto-ToolBox`，versionCode `20261201`，原包不改运行文件。
+- 全新安装与更新模式都会安装/更新（不随厂商/BL 条件跳过），因此从 v1.0.0/v1.0.1 升级的旧环境也会得到这个新工具箱；它像 Printx_Rubbish 一样是更新模式“不新增缺失模块”的明确例外。
+- **OneStepHidden 只通过 `ksud module install` 安装/更新模块包，不写它的任何配置**，保留其上游安装器自己的初始化和用户的全部探索空间。
+- 上游包自己的 `customize.sh` 会创建 `/data/adb/TEE_Auto-ToolBox/` 私有目录、尝试安装 BootHash 组件 APK，并可能尝试打开其 Telegram 频道；这些是原包行为，不是 OneStepHidden 额外配置。后续使用其 WebUI 由用户自行决定。
+
 ### 路径清理模块（Printx_Rubbish）
 
 这是工作区里原 `A-循环清理乱拉屎的文件夹_22.zip` 的 `Printx_Rubbish` 模块，始终安装（无论厂商/BL 条件），但放在挂载元模块**之前**，避免待生效的元模块阻断后续普通模块安装。
@@ -83,14 +107,14 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 
 ### 更新模式做什么
 
-- **只更新已安装且本更新包确实携带载荷的模块**：只对同时满足「当前已安装（未标记 remove）」和「新包 `payload/` 包含对应文件」的模块调用 `ksud module install`。
-- **不新增缺失模块**：旧环境没装的模块不会因为新版本包带了它就补装。比如更新包里新增了一个模块，旧环境不会被强塞；本包没带某个已安装模块，也不会删除它，保持原版本。
+- **一般情况下只更新已安装且本更新包确实携带载荷的模块**：只对同时满足「当前已安装（未标记 remove）」和「新包 `payload/` 包含对应文件」的模块调用 `ksud module install`。明确例外是 **Printx_Rubbish** 和本版新增的 **TEE_Auto-ToolBox**：它们始终安装/更新，旧环境升级也能收到新工具箱。
+- **其余缺失模块不补装**：除上述明确例外外，旧环境没装的模块不会因为新版本包带了它就补装；本包没带某个已安装模块，也不会删除它，保持原版本。
 - **FuseHide 排除在更新之外**：即使已安装 FuseHide，也不更新它的模块包，更不改写其配置。它维持旧版本、旧配置。
-- **只更新模块包，不重新配置**：更新模式不写 Zygisk Next 的两个开关文件、不写 keybox、不改 Soter 开/关、不写 `pif.prop`、不重写 FuseHide 快照；写入 `update_only` 标记后，`service.sh` 不启动 PIF `autopif`，`post-fs-data.sh` 也不重写 FuseHide。旧的一次性标记原样保留，`install.complete` 仅在最后刷新时间。
-- **厂商与 KMI 条件继续生效**：PIF/TEESimulator 只要已安装且未被 BL 回锁保护跳过就更新；PathMask 必须已安装、厂商符合（非小米/红米且非联发科）且更新包含匹配 KMI 的载荷才更新。若已安装 PathMask 但当前更新包没有本机 KMI 的载荷，只警告并保持旧版 PathMask，不中断其他模块更新（全新安装遇到此情况仍然会在预检阶段报错）。
+- **只更新模块包，不重新配置（安全例外：强制关闭 TEESimulator 启动自动更新；用户主动选“是”的 MT 配置）**：更新模式不写 Zygisk Next 的两个开关文件、不写 keybox、不改 Soter 开/关、不写 `pif.prop`、不重写 FuseHide 快照；写入 `update_only` 标记后，`service.sh` 不启动 PIF `autopif`，`post-fs-data.sh` 也不重写 FuseHide。旧的一次性标记原样保留，`install.complete` 仅在最后刷新时间。若本次更新了 TEESimulator，会额外把 `keybox_update.conf` 合并为 `enabled=0`，其余键保留；MT 管理器设置只在开头音量键选“是”后才会写入新的 `mt2_path`，选“否”完全不动；详见对应小节。
+- **厂商与 KMI 条件继续生效**：PIF/TEESimulator 只要已安装且未被 BL 回锁保护跳过就更新；PathMask 必须已安装、厂商符合（非小米/红米且非联发科）且更新包含匹配 KMI 的载荷才更新。若已安装 PathMask 但当前更新包没有本机 KMI 的载荷，只警告并保持旧版 PathMask，不中断其他模块更新（全新安装遇到此情况仍然会在预检阶段报错）。路径清理 Printx_Rubbish 和 TEE_Auto-ToolBox 不受这些条件限制。
 - **挂载元模块不切换**：已安装 NoMount 就只更新 NoMount，已安装 Hybrid Mount 就只更新 Hybrid Mount；不会因为新包/当前内核分界改选而装上另一套元模块，未安装任何挂载元模块也不会在更新模式新增。
 - **禁用状态保留**：被 `disable` 的已安装模块更新后重新写回 `disable` 标记；Pending remove（有 `remove` 标记）不算已安装、不更新。
-- **伪回锁保护依旧保留**：BL 回锁保护命中时，已安装的 PIF、TEESimulator、PathMask **也不会被更新**；Zygisk Next、HMA 两件套、Printx_Rubbish、已安装的挂载元模块仍照更新。此时 `selection.env` 中 `SKIP_ATTESTATION=1`，并写入 `attestation_skipped`/`update_only`。
+- **伪回锁保护依旧保留**：BL 回锁保护命中时，已安装的 PIF、TEESimulator、PathMask **也不会被更新**；Zygisk Next、HMA 两件套、Printx_Rubbish、TEE_Auto-ToolBox、已安装的挂载元模块仍照更新/安装。此时 `selection.env` 中 `SKIP_ATTESTATION=1`，并写入 `attestation_skipped`/`update_only`。
 
 更新模式下 `selection.env` 会写 `INSTALL_MODE=update`、`UPDATE_MODE=1`、各 `UPDATE_*` 候选标记，以及实际执行的 `PIF_REQUIRED` / `TEESIM_REQUIRED` / `PATHMASK_REQUIRED` / `MOUNT_SELECTION`，方便核对本次到底更新了什么。这里的动作标记是 0 时表示没执行；`SOTER_ENABLED` 仍表达厂商策略，不代表更新模式写了 Soter 文件。
 
@@ -199,6 +223,7 @@ PIF_NETWORK_WAIT_SECONDS=300
 ### TEESimulator-RS
 
 - 将 OneStepHidden 内置的 `keybox.xml`（来自工作区 `261218/keybox.xml`）以原子替换方式放到 `/data/adb/tricky_store/keybox.xml`，权限 `0600`，并校验字节一致。需求里的 `tricy_store` 是少了个 `k`；TEESimulator 实际只读 `/data/adb/tricky_store/`，所以写到正确目录。
+- 将 `/data/adb/tricky_store/keybox_update.conf` 的 `enabled` 默认写为 `0`，即关闭 WebUI「证书自动更新 → 启动自动更新」。TEESimulator-RS 上游缺省是 `enabled=1`，这里必须显式关闭，避免启动后后台更新器替换我们刚注入的 keybox.xml。文件不存在时写入安全默认（注释 + `enabled=0`）；文件已存在时只替换/补齐 `enabled=0`，删除重复 enabled 行，保留 `source`、`custom_url`、`interval_hours`、`last_check_epoch`、`installed_sha256` 等其他键，权限 `0600`。此安全项在全新安装和更新模式都生效（BL 回锁保护跳过 TEESimulator 时不触碰），并在 `selection.env` 记录 `TEESIM_KEYBOX_AUTOUPDATE=disabled`。
 - 条件成立时写：`soter_forge=1`、`soter_forge_toggle=1`、`soter_certs=on`，并删除 `soter_forge_disabled`。
 - 条件不成立时写：`soter_forge_disabled=1`、`soter_forge_toggle=0`、`soter_certs=off`，并删除 `soter_forge`。
 
@@ -251,8 +276,8 @@ PIF_NETWORK_WAIT_SECONDS=300
 
 ## 重新安装与卸载
 
-- 已有三个基础模块（`zygisksu` + `hma_oss_zygisk` + `hma-uidfake`）时，重新刷入进入更新模式，只更新已安装模块，不重置一次性标记、不写配置，详见「更新模式」。否则按全新安装重建状态、重置一次性标记并重新写配置。
-- 卸载 OneStepHidden **只删除它自己的 `/data/adb/onekeyhidden/` 状态**，不会卸载由它装好的 6～9 个子模块（取决于 BL/厂商条件），也不会删除 keybox、PIF 配置或 FuseHide 快照。子模块请按需在管理器里逐个移除。
+- 已有三个基础模块（`zygisksu` + `hma_oss_zygisk` + `hma-uidfake`）时，重新刷入进入更新模式，只更新已安装模块，不重置一次性标记；除强制关闭 TEESimulator 启动自动更新外不写其他配置，详见「更新模式」。否则按全新安装重建状态、重置一次性标记并重新写配置。
+- 卸载 OneStepHidden **只删除它自己的 `/data/adb/onekeyhidden/` 状态**，不会卸载由它装好的 7～10 个子模块（取决于 BL/厂商条件），也不会删除 keybox、PIF 配置或 FuseHide 快照。子模块请按需在管理器里逐个移除。
 - HMA-OSS 的管理器 APK 由 HMA-OSS 自己的安装器安装，OneStepHidden 不会额外卸载它。
 
 ## GitHub 仓库与 Release 发布
@@ -267,7 +292,7 @@ PIF_NETWORK_WAIT_SECONDS=300
    ```sh
    git init -b main
    git add .
-   git commit -m "release: d3Ck's OneStepHidden v1.0.1"
+   git commit -m "release: d3Ck's OneStepHidden v1.0.2"
    git remote add origin https://github.com/OWNER/REPO.git
    git push -u origin main
    ```
@@ -278,16 +303,16 @@ PIF_NETWORK_WAIT_SECONDS=300
 
 ### 每次发新版本
 
-1. 修改 `src/module.prop`：`version=v1.0.2`（示例）并把 `versionCode` 增大。当前是 `10001`，以后每次发布必须更大，不能重复或回退。版本号只接受 `v数字.数字.数字`。
-2. 在 `CHANGELOG.md` 顶部添加同名的二级标题小节，例如 `## v1.0.2 — 2026-01-01`，下面写本版变更。tag 必须和 `module.prop` 的 `version` 完全一致；Release 说明会取这个 tag 对应的小节。
+1. 修改 `src/module.prop`：`version=v1.0.3`（示例）并把 `versionCode` 增大。当前是 `10002`，以后每次发布必须更大，不能重复或回退。版本号只接受 `v数字.数字.数字`。
+2. 在 `CHANGELOG.md` 顶部添加同名的二级标题小节，例如 `## v1.0.3 — 2026-01-01`，下面写本版变更。tag 必须和 `module.prop` 的 `version` 完全一致；Release 说明会取这个 tag 对应的小节。
 3. 提交并推送到 `main`，然后打 tag 并推送：
 
    ```sh
    git add src/module.prop CHANGELOG.md
-   git commit -m "release: v1.0.2"
+   git commit -m "release: v1.0.3"
    git push origin main
-   git tag v1.0.2
-   git push origin v1.0.2
+   git tag v1.0.3
+   git push origin v1.0.3
    ```
 
 推送 `v*` tag 后，[release.yml](.github/workflows/release.yml) 会自动：
@@ -298,7 +323,7 @@ PIF_NETWORK_WAIT_SECONDS=300
 4. `gh release create --draft` → 上传 ZIP 和 `.sha256` → `gh release edit --draft=false --latest`。每个 Release 只有一个 `.zip` 资产。
 5. 发布成功后更新滚动分支 `release-meta` 中的 `update.json`。
 
-发布后的 Release 资产示例：`OneStepHidden-v1.0.2.zip`、`OneStepHidden-v1.0.2.zip.sha256`。更新检查文件位于：
+发布后的 Release 资产示例：`OneStepHidden-v1.0.3.zip`、`OneStepHidden-v1.0.3.zip.sha256`，以及内置 MT 管理器的 `OneStepHidden-v1.0.3-withMT.zip`、`OneStepHidden-v1.0.3-withMT.zip.sha256`。`update.json` 指向默认版；更新检查文件位于：
 
 ```text
 https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json
@@ -308,23 +333,29 @@ https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json
 
 ```json
 {
-  "version": "v1.0.2",
-  "versionCode": 10002,
-  "zipUrl": "https://github.com/OWNER/REPO/releases/download/v1.0.2/OneStepHidden-v1.0.2.zip",
-  "changelog": "https://raw.githubusercontent.com/OWNER/REPO/v1.0.2/CHANGELOG.md"
+  "version": "v1.0.3",
+  "versionCode": 10003,
+  "zipUrl": "https://github.com/OWNER/REPO/releases/download/v1.0.3/OneStepHidden-v1.0.3.zip",
+  "changelog": "https://raw.githubusercontent.com/OWNER/REPO/v1.0.3/CHANGELOG.md"
 }
 ```
 
 Release ZIP 里的 `module.prop` 会带上 `updateJson=https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json`，已安装用户可在 KernelSU 管理器里检查更新。`changelog` 指向该 tag 自带的 `CHANGELOG.md`，所以历史版本说明不会随之后提交变化。
 
-本地想提前验证「带更新源」的包时：
+本地直接构建（不带 `--repo`）现在也会自动写入官方仓库的 `updateJson`，与 GitHub Release 工作流保持一致：
 
 ```powershell
-python build.py --repo OWNER/REPO
+python build.py
 python tests\test_release.py
 ```
 
-本地不带 `--repo` 的构建不会写入假地址，而是省略 `updateJson`；这种本地包不能作为正式 Release 资产（`scripts/release_meta.py` 会拒绝它）。工作流会自动传真实 `GITHUB_REPOSITORY`，不需要手工修改 `module.prop` 里的仓库地址。
+默认仓库固定为 `JiejueAwA/OneStepHidden`，生成的本地 ZIP 内 `module.prop` 会带：
+
+```properties
+updateJson=https://raw.githubusercontent.com/JiejueAwA/OneStepHidden/release-meta/update.json
+```
+
+也可以在 fork 或测试时显式覆盖：`python build.py --repo OWNER/REPO`；或者设置环境变量 `ONESTEPHIDDEN_REPO` / `GITHUB_REPOSITORY`。优先级为 `--repo` > `ONESTEPHIDDEN_REPO` > `GITHUB_REPOSITORY` > `JiejueAwA/OneStepHidden`。GitHub Actions 里会传真实 `GITHUB_REPOSITORY`，不需要手工修改 `module.prop` 的仓库地址。只有测试中显式构造空 repo 的 ZIP 才会没有 `updateJson`，`scripts/release_meta.py` 会拒绝这类包作为正式 Release 资产。
 
 ### 云更新的边界（本轮未实现模块内自更新）
 
@@ -338,7 +369,7 @@ python tests\test_release.py
 
 ```text
 OneKeyHidden/
-├─ build.py                    # 校验载荷并生成可刷 ZIP（可用 --repo 注入 updateJson）
+├─ build.py                    # 校验载荷并生成可刷 ZIP（本地默认也注入官方 updateJson，可 --repo 覆盖）
 ├─ README.md
 ├─ CHANGELOG.md                 # 每个版本一节，同时作为 Release 说明来源
 ├─ .github/workflows/release.yml # tag → 构建/测试 → draft 上传 → publish → 更新 update.json
@@ -357,9 +388,11 @@ OneKeyHidden/
 ├─ payload/
 │  ├─ SHA256SUMS
 │  ├─ 01-zygisksu.zip … 09-hybrid_mount.zip
+│  ├─ 10-tee_auto_toolbox.zip   # TEE_Auto-ToolBox v1.0
 │  ├─ 06-printx_rubbish.zip     # Printx_Rubbish 非交互重打包
 │  ├─ pathmask/                 # 8 个 KMI 版本
 │  └─ keybox.xml
+├─ mt/MT2.26.12.apk             # MT Manager APK；只由 --with-mt 打进 withMT 变体
 ├─ tests/
 │  ├─ test_selection.sh
 │  ├─ test_install.sh
@@ -372,9 +405,12 @@ OneKeyHidden/
 
 ```powershell
 python build.py
+python build.py --with-mt
 python tests\test_package.py
 python tests\test_release.py
 ```
+
+`python build.py` 生成默认版 `dist/OneStepHidden-<version>.zip`（不含 MT APK）；`python build.py --with-mt` 另外生成 `dist/OneStepHidden-<version>-withMT.zip`（含 `mt/MT2.26.12.apk`）。本地默认也注入官方 `updateJson`。Release 工作流会同时构建并上传两套 ZIP 与各自的 `.sha256`；`update.json` 指向默认版，MT 管理器是否内置不影响 KernelSU 的版本更新检查。
 
 或使用当前环境自带的 Python。Linux/Git Bash 下：
 
@@ -383,11 +419,11 @@ bash tests/test_selection.sh
 bash tests/test_install.sh
 ```
 
-`test_package.py` 默认**不重建**产物，而是直接检查 `dist/` 与当前 `src/`、`README.md` 是否逐字节一致，避免陈旧 ZIP 蒙混过关；需要临时重建设置时可加 `--rebuild`。`test_release.py` 用临时目录测试带仓库与不带仓库两种构建、`update.json`、版本说明提取、tag 匹配、校验和篡改拒绝等。其余测试覆盖：GitHub 最新 Release 版本门禁（低于时打开 browser、拒绝安装且不改状态；查询失败时警告并继续）、NyaZygisk/ReZygisk 的识别与 `remove` 标记（NyaZygisk 的 `zygisksu` ID 不误判为普通 Zygisk Next，Shamiko 等不误标，标记后继续安装）、厂商/联发科判定、BL 原始 bootconfig/cmdline 优先与 ro.boot 回退、BL 隐藏类模块识别（PIF/TEESim 不算专门 BL 隐藏模块、禁用的 Shamiko 不算）、临时 Root/伪回锁在全新安装与更新模式下均跳过 TEESim/PIF/PathMask、更新模式只更新已安装子集、不新增缺失模块、FuseHide 排除、配置不重写、旧挂载变体不切换、禁用标记保留、无匹配 KMI 载荷时保留旧 PathMask、Printx_Rubbish 始终安装且原交互安装器被移除、KMI 解析、内核阈值边界、属性文件编辑、18 个载荷的 SHA-256、条件开关、安装顺序、子模块失败的 fail-fast、FuseHide 快照内容与一次性标记（含 BL 跳过时仍生效）、PIF 首次成功/前两次失败后成功/全部失败/联网探测超时仍继续、`spoofVendingSdk=true` 与 `spoofVendingBuild=false`、`service.sh` 后台启动与跳过、卸载只清理自身状态，以及最终 ZIP 的 CRC/路径/源码一致性/嵌套载荷校验。
+`test_package.py` 默认**不重建**产物，而是直接检查 `dist/` 与当前 `src/`、`README.md` 是否逐字节一致，避免陈旧 ZIP 蒙混过关；需要临时重建设置时可加 `--rebuild`。`test_release.py` 用临时目录测试默认/withMT 两种构建（默认不含 MT APK、withMT 含且 SHA-256 正确）、`update.json`、版本说明提取、tag 匹配、校验和篡改拒绝等。其余测试覆盖：MT 管理器音量键选择（音量加安装并配置、音量减跳过、已安装时只改 `mt2_path` 不重装、已有偏好保留、默认官网下载/校验、withMT 离线使用包内 APK）、TEESimulator `keybox_update.conf` 缺省/已有配置的 `enabled=0` 合并（保留其他键、去重、幂等，全新安装生效、更新模式作为安全例外生效、BL 跳过时不写）、TEE_Auto-ToolBox 的安装与更新（只装不写配置）、GitHub 最新 Release 版本门禁（低于时打开 browser、拒绝安装且不改状态；查询失败时警告并继续）、NyaZygisk/ReZygisk 的识别与 `remove` 标记（NyaZygisk 的 `zygisksu` ID 不误判为普通 Zygisk Next，Shamiko 等不误标，标记后继续安装）、厂商/联发科判定、BL 原始 bootconfig/cmdline 优先与 ro.boot 回退、BL 隐藏类模块识别（PIF/TEESim 不算专门 BL 隐藏模块、禁用的 Shamiko 不算）、临时 Root/伪回锁在全新安装与更新模式下均跳过 TEESim/PIF/PathMask、更新模式一般只更新已安装子集、Printx/ToolBox 例外始终更新、FuseHide 排除、其余配置不重写、旧挂载变体不切换、禁用标记保留、无匹配 KMI 载荷时保留旧 PathMask、Printx_Rubbish 始终安装且原交互安装器被移除、KMI 解析、内核阈值边界、属性文件编辑、19 个载荷的 SHA-256、条件开关、安装顺序、子模块失败的 fail-fast、FuseHide 快照内容与一次性标记（含 BL 跳过时仍生效）、PIF 首次成功/前两次失败后成功/全部失败/联网探测超时仍继续、`spoofVendingSdk=true` 与 `spoofVendingBuild=false`、`service.sh` 后台启动与跳过、卸载只清理自身状态，以及最终 ZIP 的 CRC/路径/源码一致性/嵌套载荷校验。
 
 ## 已验证与未验证
 
 - 已在本机对照随附 2026-12-18 各原始 ZIP 的安装脚本、服务脚本和源码核实配置路径/字段：Zygisk Next WebUI 的读取逻辑、TEESimulator-RS 的 `soter_*` 标志、PIF 的 `autopif.sh`/`pif.prop`/`zygisk.cpp`、FuseHide 的 `HideConfigStore.kt`/`HideConfig.kt`/`core/state.hpp`，以及 KernelSU 的 `ksud module install` 流程。
 - 已在 Windows Git Bash 上用假的 `ksud`、`getprop`、`uname`、`chown`、`chcon`、`restorecon` 和假 `/data` 跑通完整编排与失败分支；真实载荷仍参与校验和解包。
-- 真实仓库 `JiejueAwA/OneStepHidden` 已启用 Workflow 写权限和不可变 Release；`v1.0.0` 已通过 GitHub Actions 完成构建、测试、Release 发布和 `release-meta/update.json` 更新，并经发布资产 SHA-256 与 ZIP 内 `updateJson` 校验。v1.0.1 起新增的版本门禁在 Actions 测试中通过本地 latest-release JSON 注入验证；真实联网查询只在手机上安装时使用。
+- 真实仓库 `JiejueAwA/OneStepHidden` 已启用 Workflow 写权限和不可变 Release；`v1.0.0`、`v1.0.1` 已通过 GitHub Actions 完成构建、测试、Release 发布和 `release-meta/update.json` 更新，并经发布资产 SHA-256 与 ZIP 内 `updateJson` 校验。v1.0.2 的 keybox 启动自动更新默认关闭逻辑已在本机单元与模拟安装测试中验证。
 - **没有连接真实 Android 设备做刷入/重启实测。** 真机上 HMA-OSS 的 `pm install`、NoMount 的内核 LKM 加载、PIF 访问官网的实时结果以及不同 ROM 的 MediaProvider SELinux 行为可能各有差异；首次真机使用请保留日志，并确保有可恢复的 boot 镜像。

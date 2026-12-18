@@ -67,7 +67,7 @@ check("snapshot_version" not in app, "app: ordinary saved config has no snapshot
 check(set(snapshot) == set(app) | {"snapshot_version"}, "both FuseHide preference files contain the same config keys")
 
 manifest = build.verify_payload()
-check(len(manifest) == 18, "payload manifest covers all 18 bundled files")
+check(len(manifest) == 19, "payload manifest covers all 19 bundled files")
 check(set(manifest) == build.REQUIRED_PAYLOAD, "payload file set is exactly the intended release set")
 source_prop = build.read_module_prop()
 check(source_prop.get("id") == "onekeyhidden", "module id stays onekeyhidden")
@@ -86,12 +86,18 @@ flat_expected = {
     "07-zygisk_fusehide.zip": "zygisk_fusehide",
     "08-nomount.zip": "nomount",
     "09-hybrid_mount.zip": "hybrid_mount",
+    "10-tee_auto_toolbox.zip": "TEE_Auto-ToolBox",
 }
 for rel, expected_id in flat_expected.items():
     with ZipFile(ROOT / "payload" / rel) as archive:
         prop = archive.read("module.prop").decode("utf-8")
     actual_id = next(line.split("=", 1)[1].strip() for line in prop.splitlines() if line.startswith("id="))
     check(actual_id == expected_id, f"{rel}: module id is {expected_id}")
+
+with ZipFile(ROOT / "payload" / "10-tee_auto_toolbox.zip") as archive:
+    prop = archive.read("module.prop").decode("utf-8")
+    check("versionCode=20261201" in prop, "TEE_Auto-ToolBox payload is the v1.0 build")
+    check("customize.sh" in archive.namelist(), "TEE_Auto-ToolBox payload is installed as a normal module")
 
 with ZipFile(ROOT / "payload" / "pathmask" / "android16-6.12_pathmask-ksu.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
@@ -130,6 +136,11 @@ with ZipFile(zip_path) as archive:
     expected_names = set(build.REQUIRED_SOURCES) | {"README.md", "payload/SHA256SUMS"}
     expected_names |= {f"payload/{rel}" for rel in manifest}
     check(set(names) == expected_names, "ZIP has no unexpected or stale entries")
+    check(not any(name.startswith("mt/") for name in names), "default ZIP does not bundle the MT Manager APK")
+    check(
+        build.MT_SOURCE.is_file() and build.sha256_hex(build.MT_SOURCE.read_bytes()) == build.MT_SHA256,
+        "withMT source APK is present and matches the pinned SHA-256",
+    )
     for rel in build.REQUIRED_SOURCES:
         if rel in names:
             if rel == "module.prop":

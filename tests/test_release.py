@@ -23,6 +23,7 @@ _PROP = build.read_module_prop()
 TAG = _PROP["version"]
 VERSION_CODE = int(_PROP["versionCode"])
 ARTIFACT = build.artifact_name(TAG)
+WITHMT_ARTIFACT = build.artifact_name(TAG, with_mt=True)
 
 
 class ReleaseMetadataTests(unittest.TestCase):
@@ -31,11 +32,19 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.out = Path(self.temp.name)
         with contextlib.redirect_stdout(io.StringIO()):
             self.release_zip = build.build_module(REPO, self.out)
-        self.local_zip = self.out / "local" / build.artifact_name(TAG)
-        # Build a repo-less edition in a separate directory for negative tests.
+        self.default_zip = self.out / "default" / build.artifact_name(TAG)
         with contextlib.redirect_stdout(io.StringIO()):
-            built_local = build.build_module(None, self.local_zip.parent)
-        self.assertEqual(built_local, self.local_zip)
+            built_default = build.build_module(None, self.default_zip.parent)
+        self.assertEqual(built_default, self.default_zip)
+        self.no_update_zip = self.out / "no-update" / build.artifact_name(TAG)
+        # Explicit empty slug is the negative-test fixture without updateJson.
+        with contextlib.redirect_stdout(io.StringIO()):
+            built_no_update = build.build_module("", self.no_update_zip.parent)
+        self.assertEqual(built_no_update, self.no_update_zip)
+        self.with_mt_zip = self.out / "with-mt" / WITHMT_ARTIFACT
+        with contextlib.redirect_stdout(io.StringIO()):
+            built_with_mt = build.build_module(REPO, self.with_mt_zip.parent, with_mt=True)
+        self.assertEqual(built_with_mt, self.with_mt_zip)
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -51,10 +60,27 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.assertEqual(prop["updateJson"], f"https://raw.githubusercontent.com/{REPO}/release-meta/update.json")
         self.assertNotIn("updateJson", (ROOT / "src" / "module.prop").read_text(encoding="utf-8"))
 
-    def test_local_build_has_no_placeholder_update_json(self) -> None:
-        with ZipFile(self.local_zip) as archive:
+    def test_local_build_defaults_to_official_repo_update_json(self) -> None:
+        with ZipFile(self.default_zip) as archive:
             prop = build.read_module_prop_bytes(archive.read("module.prop").decode("utf-8"))
-        self.assertNotIn("updateJson", prop)
+        self.assertEqual(prop["updateJson"], "https://raw.githubusercontent.com/JiejueAwA/OneStepHidden/release-meta/update.json")
+        self.assertEqual(prop["updateJson"], build.update_json_url(build.DEFAULT_REPO))
+        self.assertNotIn("updateJson", (ROOT / "src" / "module.prop").read_text(encoding="utf-8"))
+
+    def test_default_and_withmt_variants(self) -> None:
+        with ZipFile(self.default_zip) as archive:
+            default_names = set(archive.namelist())
+            with self.assertRaises(KeyError):
+                archive.read(build.MT_ENTRY)
+        self.assertFalse(any(name.startswith("mt/") for name in default_names))
+        self.assertEqual(self.default_zip.name, ARTIFACT)
+        with ZipFile(self.with_mt_zip) as archive:
+            with_mt_names = set(archive.namelist())
+            self.assertIn(build.MT_ENTRY, with_mt_names)
+            self.assertEqual(build.sha256_hex(archive.read(build.MT_ENTRY)), build.MT_SHA256)
+        self.assertEqual(self.with_mt_zip.name, WITHMT_ARTIFACT)
+        self.assertGreater(self.with_mt_zip.stat().st_size, self.default_zip.stat().st_size)
+        self.assertTrue((self.out / "with-mt" / f"{WITHMT_ARTIFACT}.sha256").is_file())
 
     def test_update_json_and_notes(self) -> None:
         update, notes, zip_path = release_meta.create_release_metadata(REPO, TAG, self.release_zip)
@@ -92,7 +118,7 @@ class ReleaseMetadataTests(unittest.TestCase):
 
     def test_local_build_without_update_json_is_rejected_for_release(self) -> None:
         with self.assertRaises(SystemExit):
-            release_meta.create_release_metadata(REPO, TAG, self.local_zip)
+            release_meta.create_release_metadata(REPO, TAG, self.no_update_zip)
 
     def test_wrong_repository_pointer_is_rejected(self) -> None:
         with self.assertRaises(SystemExit):

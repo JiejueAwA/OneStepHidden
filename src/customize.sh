@@ -17,6 +17,11 @@ fi
 # leaves the current installation untouched.
 okh_enforce_latest_release
 
+# Volume-key choice: Volume Up = yes, Volume Down = no. If MT Manager is
+# already installed we ask only to reconfigure mt2_path, never reinstall it.
+# The actual install/configuration runs near the end of this installer.
+okh_prompt_mt_manager
+
 # Update mode is decided from the modules that were active before this install
 # started. Keeping the three baseline modules is the marker of an existing
 # installation; a previous OneStepHidden state marker is not required.
@@ -43,8 +48,9 @@ if [ -n "${OKH_STATE_DIR:-}" ] && [ "$OKH_STATE_DIR" != "/" ]; then
     : > "$OKH_STATE_DIR/install.log"
 fi
 
+_okh_display_version=$(sed -n 's/^version=//p' "$OKH_HOME/module.prop" | head -n 1 | tr -d '\r')
 okh_emit "=================================================="
-okh_emit " d3Ck's OneStepHidden v1.0.0"
+okh_emit " d3Ck's OneStepHidden ${_okh_display_version:-unknown}"
 okh_emit " KernelSU/SukiSU one-click install & configuration"
 okh_emit "=================================================="
 
@@ -145,6 +151,7 @@ UPDATE_ZYGISKSU=0
 UPDATE_HMAOSS=0
 UPDATE_HMAUID=0
 UPDATE_PRINTX=0
+UPDATE_TOOLBOX=0
 UPDATE_MOUNT=0
 if [ "$UPDATE_MODE" = "1" ]; then
     PIF_REQUIRED=0
@@ -154,6 +161,10 @@ if [ "$UPDATE_MODE" = "1" ]; then
     if okh_module_installed hma_oss_zygisk && [ -f "$OKH_HOME/payload/02-hma_oss_zygisk.zip" ]; then UPDATE_HMAOSS=1; fi
     if okh_module_installed hma-uidfake && [ -f "$OKH_HOME/payload/03-hma_uidfake.zip" ]; then UPDATE_HMAUID=1; fi
     if okh_module_installed Printx_Rubbish && [ -f "$OKH_HOME/payload/06-printx_rubbish.zip" ]; then UPDATE_PRINTX=1; fi
+    # TEE_Auto-ToolBox is explicitly requested for this release; like Printx it
+    # is installed in update mode too, so older OneStepHidden environments get
+    # the new toolbox instead of being permanently unable to receive new modules.
+    UPDATE_TOOLBOX=1
     if [ "$PIF_GATE" = "1" ] && okh_module_installed playintegrityfix && [ -f "$OKH_HOME/payload/04-playintegrityfix.zip" ]; then PIF_REQUIRED=1; fi
     if [ "$TEESIM_GATE" = "1" ] && okh_module_installed tricky_store && [ -f "$OKH_HOME/payload/05-tricky_store.zip" ]; then TEESIM_REQUIRED=1; fi
     if [ "$PATHMASK_GATE" = "1" ] && okh_module_installed pathmask; then PATHMASK_REQUIRED=1; fi
@@ -162,6 +173,7 @@ else
     UPDATE_HMAOSS=1
     UPDATE_HMAUID=1
     UPDATE_PRINTX=1
+    UPDATE_TOOLBOX=1
     PIF_REQUIRED=$PIF_GATE
     TEESIM_REQUIRED=$TEESIM_GATE
     PATHMASK_REQUIRED=$PATHMASK_GATE
@@ -236,7 +248,7 @@ fi
 okh_emit ""
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit "- 模式: 更新模式（zygisksu + hma_oss_zygisk + hma-uidfake 均已安装）"
-    okh_emit "- 策略: 只更新当前已安装且新包包含的模块；不新增缺失模块；不改写配置；FuseHide 不更新"
+    okh_emit "- 策略: 只更新当前已安装且新包包含的模块；不新增缺失模块；不改写配置（仅下文关闭 TEESimulator 启动自动更新）；FuseHide 不更新"
 else
     okh_emit "- 模式: 全新安装/补装"
 fi
@@ -286,6 +298,12 @@ fi
     printf 'UPDATE_HMAUID=%s\n' "$UPDATE_HMAUID"
     printf 'UPDATE_FUSEHIDE=0\n'
     printf 'UPDATE_PRINTX=%s\n' "$UPDATE_PRINTX"
+    printf 'UPDATE_TOOLBOX=%s\n' "$UPDATE_TOOLBOX"
+    printf 'TEE_TOOLBOX_CONFIG_WRITES=0\n'
+    printf 'MT_MANAGER_FOUND=%s\n' "$MT_MANAGER_BEFORE"
+    printf 'MT_MANAGER_PACKAGE=%s\n' "${MT_MANAGER_PACKAGE:-none}"
+    printf 'MT_MANAGER_CHOICE=%s\n' "$MT_MANAGER_CHOICE"
+    printf 'MT_MANAGER_ACTION=%s\n' "$MT_MANAGER_ACTION"
     printf 'UPDATE_MOUNT=%s\n' "$UPDATE_MOUNT"
     printf 'TEESIM_REQUIRED=%s\n' "$TEESIM_REQUIRED"
     printf 'PIF_REQUIRED=%s\n' "$PIF_REQUIRED"
@@ -307,12 +325,12 @@ fi
 
 if [ "$UPDATE_MODE" = "1" ]; then
     printf 'mode=update\nreason=three-baseline-modules-already-installed\n' > "$OKH_STATE_DIR/update_only"
-    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_HMAUID + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_MOUNT))
+    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_HMAUID + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_TOOLBOX + UPDATE_MOUNT))
 else
     rm -f "$OKH_STATE_DIR/update_only" 2>/dev/null
-    # Fresh mode: ZN + two HMA modules + FuseHide + Printx + mount (6), plus
-    # PIF, TEESimulator and PathMask when their gates allow.
-    OKH_TOTAL_STEPS=$((6 + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
+    # Fresh mode: ZN + two HMA modules + FuseHide + Printx + TEE_Auto-ToolBox
+    # + mount (7), plus PIF, TEESimulator and PathMask when their gates allow.
+    OKH_TOTAL_STEPS=$((7 + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
 fi
 
 # Before installing Zygisk Next, mark NyaZygisk / ReZygisk for KernelSU removal
@@ -449,6 +467,18 @@ else
     okh_emit "- 跳过路径清理模块 Printx_Rubbish（当前未安装；更新模式不新增）"
 fi
 
+# TEE_Auto-ToolBox is installed as the user's exploration toolbox. OneStepHidden
+# only installs/updates its module package; it never writes its configuration
+# files or calls its tooling. Its own installer initializes its private defaults.
+if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_TOOLBOX" = "1" ]; then
+    okh_begin_step "$_okh_action TEE_Auto-ToolBox"
+    okh_install_one TEE_Auto-ToolBox payload/10-tee_auto_toolbox.zip "TEE_Auto-ToolBox"
+    okh_emit "- TEE_Auto-ToolBox: 只${_okh_action}模块包，不写入其任何配置，由用户自行探索"
+    okh_log "TEE_Auto-ToolBox installed/updated without OneStepHidden configuration writes"
+else
+    okh_emit "- 跳过更新 TEE_Auto-ToolBox（当前未安装；更新模式不新增）"
+fi
+
 if [ "$UPDATE_MOUNT" = "1" ]; then
     okh_begin_step "$_okh_action 挂载元模块：$MOUNT_LABEL"
     okh_install_one "$MOUNT_ID" "$MOUNT_REL" "$MOUNT_LABEL"
@@ -460,14 +490,26 @@ if [ "$OKH_STEP" -ne "$OKH_TOTAL_STEPS" ]; then
     okh_fatal "安装步骤计数异常（实际 $OKH_STEP，应为 $OKH_TOTAL_STEPS）"
 fi
 
+# Safety setting for every path that installs or updates TEESimulator (including
+# update mode): turn off "Certificate auto-update -> Update on boot" so the
+# injected keybox.xml cannot be replaced by the upstream background updater.
+if [ "$TEESIM_REQUIRED" = "1" ]; then
+    if ! okh_disable_teesim_keybox_autoupdate; then
+        okh_fatal "无法关闭 TEESimulator 的启动自动更新（写入 keybox_update.conf 失败）"
+    fi
+    okh_emit "- TEESimulator: 证书自动更新 → 启动自动更新 已默认关闭（keybox_update.conf enabled=0）"
+    okh_log "disabled TEESimulator keybox boot auto-update (keybox_update.conf enabled=0)"
+    printf 'TEESIM_KEYBOX_AUTOUPDATE=disabled\n' >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+fi
+
 # ---------------------------------------------------------------------------
 # Configuration. Values and file names follow the bundled releases' own code.
 # ---------------------------------------------------------------------------
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit ""
-    okh_emit "== 更新模式：只替换模块包，不重写配置 =="
+    okh_emit "== 更新模式：只替换模块包（仅额外关闭 TEESimulator 启动自动更新） =="
     okh_emit "- 保留现有 Zygisk Next、TEESimulator、PIF、FuseHide 配置与原状态"
-    okh_emit "- 不写入 keybox、不重设 Soter、不改 pif.prop、不重写 FuseHide 快照"
+    okh_emit "- keybox_update.conf 的 enabled 已强制设为 0；不写入 keybox、不重设 Soter、不改 pif.prop、不重写 FuseHide 快照"
     okh_emit "- 不启动 PIF autopif，也不重新写入 FuseHide 首启配置"
     okh_log "update mode: skipped all module configuration writes"
 else
@@ -562,12 +604,19 @@ else
 fi
 fi
 
+# Optional MT Manager install / MT2-path configuration, decided by volume keys
+# at the start. It runs after the main install and only warns on failure.
+okh_apply_mt_manager_choice
+printf 'MT_MANAGER_RESULT=%s\n' "$MT_MANAGER_RESULT" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+printf 'MT2_PATH=%s\n' "${MT2_PATH_SELECTED:-none}" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+
 printf 'completed=%s\n' "$(okh_now)" > "$OKH_STATE_DIR/install.complete"
 okh_emit ""
 okh_emit "=================================================="
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit " 模块更新完成，请重启设备。"
-    okh_emit " 本次只更新原来已安装且新包包含的模块；不新增模块、不改配置。"
+    okh_emit " 本次只更新原来已安装且新包包含的模块；不新增模块。"
+    okh_emit " 除关闭 TEESimulator 启动自动更新外，不重写其他配置。"
     okh_emit " FuseHide 已排除在更新之外；首启配置与 PIF autopif 不会重新执行。"
     if [ "$SKIP_ATTESTATION" = "1" ]; then
         okh_emit " ! BL 回锁保护：即使已安装，也未更新 TEESimulator、PIF、PathMask"

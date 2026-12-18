@@ -22,6 +22,10 @@ OKH_LATEST_RELEASE_API=${OKH_LATEST_RELEASE_API:-https://api.github.com/repos/Ji
 OKH_LATEST_RELEASE_URL=${OKH_LATEST_RELEASE_URL:-https://github.com/JiejueAwA/OneStepHidden/releases/latest}
 # Tests can point this at a local JSON file; empty means query the API above.
 OKH_LATEST_RELEASE_FILE=${OKH_LATEST_RELEASE_FILE:-}
+OKH_MT_APP_DATA_ROOT=${OKH_MT_APP_DATA_ROOT:-/data/user/0}
+OKH_MT_SDCARD_ROOT=${OKH_MT_SDCARD_ROOT:-/sdcard}
+OKH_MT_DOWNLOAD_URL=${OKH_MT_DOWNLOAD_URL:-https://pan.mt2.cn/apk/26120347}
+OKH_MT_APK_SHA256=c33d39cc0e4809518b4dad22666cb710537eaf8b77488e81c2d1ca6a51184321
 
 # NoMount v2.3.1 contains GKI LKMs for 5.10 and newer only. Hybrid Mount also
 # carries an android-4.14 backend, so it is the fallback below this boundary.
@@ -535,4 +539,371 @@ okh_set_prop_value() {
         return 1
     }
     mv -f "$_okh_tmp" "$_okh_file"
+}
+
+# TEESimulator "certificate auto-update -> update on boot" lives in
+# keybox_update.conf. Its upstream default is enabled=1, so explicitly write
+# enabled=0 while preserving every other existing key. Missing files get a
+# minimal safe default; the module fills its other defaults at read time.
+okh_disable_teesim_keybox_autoupdate() {
+    _okh_dir=${1:-$OKH_TRICKY_DIR}
+    _okh_conf="$_okh_dir/keybox_update.conf"
+    _okh_tmp="$_okh_conf.okh.tmp.$$"
+
+    mkdir -p "$_okh_dir" || return 1
+    if [ -f "$_okh_conf" ]; then
+        awk '
+            BEGIN { found = 0 }
+            {
+                key = $0
+                sub(/^[[:space:]]+/, "", key)
+                eq = index(key, "=")
+                if (eq > 0) {
+                    name = substr(key, 1, eq - 1)
+                    gsub(/[[:space:]]/, "", name)
+                    if (tolower(name) == "enabled") {
+                        if (!found) { print "enabled=0"; found = 1 }
+                        next
+                    }
+                }
+                print
+            }
+            END { if (!found) print "enabled=0" }
+        ' "$_okh_conf" > "$_okh_tmp" || {
+            rm -f "$_okh_tmp"
+            return 1
+        }
+    else
+        printf '%s\n' \
+            '# OneStepHidden safety default: disable TEESimulator boot keybox auto-update' \
+            'enabled=0' > "$_okh_tmp" || {
+            rm -f "$_okh_tmp"
+            return 1
+        }
+    fi
+
+    chmod 0600 "$_okh_tmp" 2>/dev/null || {
+        rm -f "$_okh_tmp"
+        return 1
+    }
+    mv -f "$_okh_tmp" "$_okh_conf" || {
+        rm -f "$_okh_tmp"
+        return 1
+    }
+    grep -Eq '^enabled=0[[:space:]]*$' "$_okh_conf"
+}
+
+# ---------------------------------------------------------------------------
+# MT Manager (bin.mt.plus): optional install and custom MT2 directory.
+# ---------------------------------------------------------------------------
+
+okh_detect_mt_manager() {
+    for _okh_pkg in bin.mt.plus bin.mt.plus.canary; do
+        if pm list packages 2>/dev/null | grep -Fxq "package:$_okh_pkg"; then
+            printf '%s\n' "$_okh_pkg"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Print up / down / timeout / unavailable. Volume Up means yes, Volume Down no.
+# OKH_VOLUME_TEST_KEY is only a test seam (tests set down by default).
+okh_volume_key_choice() {
+    _okh_secs=${1:-30}
+    if [ -n "${OKH_VOLUME_TEST_KEY:-}" ]; then
+        printf '%s\n' "$OKH_VOLUME_TEST_KEY"
+        return 0
+    fi
+    if ! command -v getevent >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
+        printf 'unavailable\n'
+        return 0
+    fi
+    _okh_deadline=$(( $(date +%s) + _okh_secs ))
+    while [ "$(date +%s)" -lt "$_okh_deadline" ]; do
+        _okh_key=$(timeout 5 getevent -lc 1 2>/dev/null | tr '\n' ' ')
+        case "$_okh_key" in
+            *KEY_VOLUMEUP*)
+                printf 'up\n'
+                return 0
+                ;;
+            *KEY_VOLUMEDOWN*)
+                printf 'down\n'
+                return 0
+                ;;
+        esac
+        sleep 1
+    done
+    printf 'timeout\n'
+    return 0
+}
+
+# Ask after the release-version gate but before touching any module state.
+# Sets MT_MANAGER_BEFORE (0/1), MT_MANAGER_PACKAGE, MT_MANAGER_ACTION and
+# MT_MANAGER_CHOICE. Actual install/configuration happens later at the end.
+okh_prompt_mt_manager() {
+    MT_MANAGER_BEFORE=0
+    MT_MANAGER_PACKAGE=""
+    MT_MANAGER_ACTION=skip
+    MT_MANAGER_CHOICE=no
+    if MT_MANAGER_PACKAGE=$(okh_detect_mt_manager); then
+        MT_MANAGER_BEFORE=1
+    else
+        MT_MANAGER_PACKAGE=""
+    fi
+
+    okh_emit ""
+    okh_emit "== MT 管理器设置 =="
+    if [ "$MT_MANAGER_BEFORE" = "1" ]; then
+        okh_emit "- 检测到已安装 MT 管理器：$MT_MANAGER_PACKAGE"
+        okh_emit "- 是否重新配置 MT2 目录到新的 /sdcard/<随机字符>-MT？"
+        okh_emit "  音量加 = 是（只改路径，不重装 MT 管理器）"
+        okh_emit "  音量减 = 否（保留现有目录）"
+    else
+        okh_emit "- 未检测到 MT 管理器"
+        okh_emit "- 是否自动安装 MT 管理器并配置 MT2 目录到 /sdcard/<随机字符>-MT？"
+        okh_emit "  音量加 = 是（自动安装并配置）"
+        okh_emit "  音量减 = 否（不安装、不配置）"
+        okh_emit "  withMT 内置版使用包内 APK；默认版从 MT 官网下载并校验 SHA-256"
+    fi
+
+    _okh_pick=$(okh_volume_key_choice "${OKH_VOLUME_TIMEOUT:-30}")
+    case "$_okh_pick" in
+        up)
+            MT_MANAGER_CHOICE=yes
+            if [ "$MT_MANAGER_BEFORE" = "1" ]; then
+                MT_MANAGER_ACTION=configure
+            else
+                MT_MANAGER_ACTION=install-configure
+            fi
+            okh_emit "- 音量键选择：是"
+            ;;
+        down)
+            MT_MANAGER_CHOICE=no
+            okh_emit "- 音量键选择：否"
+            ;;
+        timeout)
+            MT_MANAGER_CHOICE=timeout
+            okh_emit "! 等待音量键超时，按否处理"
+            ;;
+        *)
+            MT_MANAGER_CHOICE=unavailable
+            okh_emit "! 当前安装环境无法读取音量键，按否处理（可先装好 MT 管理器再重刷）"
+            ;;
+    esac
+}
+
+okh_generate_mt2_path() {
+    _okh_rand=""
+    if [ -r /proc/sys/kernel/random/uuid ]; then
+        _okh_rand=$(tr -d '\n-' < /proc/sys/kernel/random/uuid 2>/dev/null | cut -c1-8)
+    fi
+    if ! printf '%s' "$_okh_rand" | grep -Eq '^[0-9a-f]{8}$'; then
+        _okh_rand=$(od -An -N4 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' | tr 'A-F' 'a-f')
+    fi
+    if ! printf '%s' "$_okh_rand" | grep -Eq '^[0-9a-f]{8}$'; then
+        _okh_rand=$( (date +%s; printf '%s' "$$") | sha256sum 2>/dev/null | cut -c1-8 )
+    fi
+    if ! printf '%s' "$_okh_rand" | grep -Eq '^[0-9a-f]{8}$'; then
+        _okh_rand="mt2path1"
+    fi
+    printf '/sdcard/%s-MT\n' "$_okh_rand"
+}
+
+okh_download_mt_manager() {
+    _okh_dest=$1
+    _okh_url=$OKH_MT_DOWNLOAD_URL
+    mkdir -p "${_okh_dest%/*}" 2>/dev/null
+    rm -f "$_okh_dest" 2>/dev/null
+    if command -v curl >/dev/null 2>&1; then
+        if curl -fL --connect-timeout 15 --max-time 300 -sS -o "$_okh_dest" "$_okh_url" >/dev/null 2>&1 && [ -s "$_okh_dest" ]; then
+            return 0
+        fi
+    fi
+    if command -v busybox >/dev/null 2>&1; then
+        if busybox wget -T 60 -q -O "$_okh_dest" "$_okh_url" >/dev/null 2>&1 && [ -s "$_okh_dest" ]; then
+            return 0
+        fi
+    fi
+    if command -v wget >/dev/null 2>&1; then
+        if wget -T 60 -q -O "$_okh_dest" "$_okh_url" >/dev/null 2>&1 && [ -s "$_okh_dest" ]; then
+            return 0
+        fi
+    fi
+    rm -f "$_okh_dest" 2>/dev/null
+    return 1
+}
+
+# Write mt2_path into bin.mt.plus's default SharedPreferences, preserving all
+# other preferences. This is the same key/XML used by MT's own setting screen.
+okh_configure_mt_manager_path() {
+    _okh_pkg=$1
+    _okh_path=$2
+    case "$_okh_pkg" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
+    case "$_okh_path" in /sdcard/*) ;; *) return 1 ;; esac
+
+    _okh_app="$OKH_MT_APP_DATA_ROOT/$_okh_pkg"
+    _okh_prefs_dir="$_okh_app/shared_prefs"
+    _okh_prefs="$_okh_prefs_dir/${_okh_pkg}_preferences.xml"
+    [ -d "$_okh_app" ] || return 1
+    _okh_uid=$(stat -c %u "$_okh_app" 2>/dev/null)
+    case "$_okh_uid" in ''|*[!0-9]*) return 1 ;; esac
+
+    if command -v am >/dev/null 2>&1; then
+        am force-stop "$_okh_pkg" >/dev/null 2>&1 || true
+    fi
+    if [ ! -d "$_okh_prefs_dir" ]; then
+        mkdir -p "$_okh_prefs_dir" || return 1
+        chown "$_okh_uid:$_okh_uid" "$_okh_prefs_dir" 2>/dev/null || true
+        chmod 0700 "$_okh_prefs_dir" 2>/dev/null || true
+        if command -v chcon >/dev/null 2>&1; then
+            chcon --reference="$_okh_app" "$_okh_prefs_dir" 2>/dev/null || true
+        fi
+    fi
+
+    _okh_tmp="$_okh_prefs.okh.tmp.$$"
+    rm -f "$_okh_tmp" 2>/dev/null
+    if [ -f "$_okh_prefs" ]; then
+        awk -v val="$_okh_path" '
+            BEGIN { done = 0 }
+            {
+                if ($0 ~ /<string name="mt2_path">/) {
+                    match($0, /^[[:space:]]*/)
+                    indent = substr($0, RSTART, RLENGTH)
+                    print indent "<string name=\"mt2_path\">" val "</string>"
+                    done = 1
+                    next
+                }
+                if ($0 ~ /<string name="mt2_path"[[:space:]]*\/>/) {
+                    match($0, /^[[:space:]]*/)
+                    indent = substr($0, RSTART, RLENGTH)
+                    print indent "<string name=\"mt2_path\">" val "</string>"
+                    done = 1
+                    next
+                }
+                if ($0 ~ /<\/map>/ && !done) {
+                    print "    <string name=\"mt2_path\">" val "</string>"
+                    done = 1
+                }
+                print
+            }
+            END { if (!done) exit 42 }
+        ' "$_okh_prefs" > "$_okh_tmp" || {
+            rm -f "$_okh_tmp"
+            return 1
+        }
+    else
+        printf '%s\n' \
+            "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" \
+            '<map>' \
+            "    <string name=\"mt2_path\">$_okh_path</string>" \
+            '</map>' > "$_okh_tmp" || {
+            rm -f "$_okh_tmp"
+            return 1
+        }
+    fi
+
+    chown "$_okh_uid:$_okh_uid" "$_okh_tmp" 2>/dev/null || {
+        rm -f "$_okh_tmp"
+        return 1
+    }
+    chmod 0600 "$_okh_tmp" 2>/dev/null || {
+        rm -f "$_okh_tmp"
+        return 1
+    }
+    if command -v chcon >/dev/null 2>&1; then
+        chcon --reference="$_okh_app" "$_okh_tmp" 2>/dev/null || true
+    fi
+    mv -f "$_okh_tmp" "$_okh_prefs" || {
+        rm -f "$_okh_tmp"
+        return 1
+    }
+    grep -Fq "<string name=\"mt2_path\">$_okh_path</string>" "$_okh_prefs" || return 1
+
+    _okh_dir=$_okh_path
+    if [ -n "$OKH_MT_SDCARD_ROOT" ] && [ "$OKH_MT_SDCARD_ROOT" != "/sdcard" ]; then
+        _okh_dir="${OKH_MT_SDCARD_ROOT%/}/${_okh_path#/sdcard/}"
+    fi
+    mkdir -p "$_okh_dir" 2>/dev/null || true
+    return 0
+}
+
+# Perform the action chosen at the start. Optional failures only warn and never
+# stop the main OneStepHidden installation.
+okh_apply_mt_manager_choice() {
+    MT_MANAGER_RESULT=skipped
+    MT2_PATH_SELECTED=""
+    if [ "$MT_MANAGER_CHOICE" != "yes" ]; then
+        okh_log "MT manager action skipped choice=$MT_MANAGER_CHOICE"
+        return 0
+    fi
+
+    _okh_pkg=$MT_MANAGER_PACKAGE
+    _okh_download=""
+    if [ "$MT_MANAGER_ACTION" = "install-configure" ]; then
+        okh_emit ""
+        okh_emit "== MT 管理器：自动安装并配置 =="
+        _okh_apk=""
+        if [ -f "$OKH_HOME/mt/MT2.26.12.apk" ]; then
+            _okh_apk="$OKH_HOME/mt/MT2.26.12.apk"
+            okh_emit "- 使用 withMT 内置版 APK"
+        elif [ -n "${OKH_MT_APK_FILE:-}" ] && [ -f "$OKH_MT_APK_FILE" ]; then
+            _okh_apk=$OKH_MT_APK_FILE
+            okh_emit "- 使用手动指定的本地 MT 管理器 APK"
+        else
+            _okh_apk="$OKH_STATE_DIR/MT2.26.12.download.apk"
+            _okh_download=$_okh_apk
+            okh_emit "- 默认版未内置 APK，正在从 MT 官网下载（需要联网）..."
+            if ! okh_download_mt_manager "$_okh_apk"; then
+                okh_emit "! MT 管理器 APK 下载失败，跳过 MT，继续完成 OneStepHidden 安装"
+                okh_log "MT manager download failed url=$OKH_MT_DOWNLOAD_URL"
+                MT_MANAGER_RESULT=download-failed
+                return 0
+            fi
+        fi
+
+        _okh_actual=$(okh_sha256_file "$_okh_apk")
+        if [ "$_okh_actual" != "$OKH_MT_APK_SHA256" ]; then
+            okh_emit "! MT 管理器 APK 的 SHA-256 不匹配，拒绝安装，继续完成 OneStepHidden"
+            okh_log "MT manager APK hash mismatch actual=$_okh_actual expected=$OKH_MT_APK_SHA256"
+            [ -n "$_okh_download" ] && rm -f "$_okh_download" 2>/dev/null
+            MT_MANAGER_RESULT=bad-sha256
+            return 0
+        fi
+
+        if ! command -v pm >/dev/null 2>&1 || ! pm install -r "$_okh_apk" >/dev/null 2>&1; then
+            okh_emit "! MT 管理器安装失败，跳过 MT2 配置，继续完成 OneStepHidden 安装"
+            okh_log "MT manager pm install failed"
+            [ -n "$_okh_download" ] && rm -f "$_okh_download" 2>/dev/null
+            MT_MANAGER_RESULT=install-failed
+            return 0
+        fi
+        [ -n "$_okh_download" ] && rm -f "$_okh_download" 2>/dev/null
+        _okh_pkg=$(okh_detect_mt_manager) || _okh_pkg=""
+        if [ -z "$_okh_pkg" ]; then
+            okh_emit "! pm install 返回成功但未检测到 MT 管理器包，跳过 MT2 配置"
+            okh_log "MT manager package missing after pm install"
+            MT_MANAGER_RESULT=install-not-detected
+            return 0
+        fi
+        MT_MANAGER_PACKAGE=$_okh_pkg
+        okh_emit "- MT 管理器安装成功：$_okh_pkg"
+    else
+        okh_emit ""
+        okh_emit "== MT 管理器：重新配置 MT2 目录（不重装） =="
+    fi
+
+    _okh_path=$(okh_generate_mt2_path)
+    if ! okh_configure_mt_manager_path "$_okh_pkg" "$_okh_path"; then
+        okh_emit "! 写入 MT 管理器 MT2 路径失败；未修改其他设置，继续完成 OneStepHidden 安装"
+        okh_log "MT2 path configuration failed package=$_okh_pkg path=$_okh_path"
+        MT_MANAGER_RESULT=configure-failed
+        return 0
+    fi
+    MT2_PATH_SELECTED=$_okh_path
+    MT_MANAGER_RESULT=configured
+    okh_emit "- MT2 目录已设置：$_okh_path"
+    okh_emit "- 请重新打开 MT 管理器查看新的默认文件目录（原目录旧文件不会自动搬移）"
+    okh_log "MT2 path configured package=$_okh_pkg path=$_okh_path"
+    return 0
 }

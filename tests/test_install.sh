@@ -151,9 +151,46 @@ echo "mock curl: simulated download failure" >&2
 exit 22
 STUB
 
+cat > "$MOCK_BIN/sqlite3" <<'STUB'
+#!/usr/bin/env bash
+sql=${2:-}
+case "$sql" in
+    *"UPDATE modules SET enabled=0"*)
+        printf 'sqlite3 lsp_disable modules\n' >> "$MOCK_LOG"
+        : > "$MOCK_LSP_DISABLED_FILE"
+        exit 0
+        ;;
+    *"UPDATE modules_state SET enabled=0"*)
+        printf 'sqlite3 lsp_disable modules_state\n' >> "$MOCK_LOG"
+        exit 0
+        ;;
+    *"SELECT COALESCE(MAX(enabled),0) FROM modules WHERE module_pkg_name"*)
+        if [ -f "$MOCK_LSP_DISABLED_FILE" ]; then echo 0
+        elif [ "${MOCK_LSP_ENABLED:-0}" = "1" ]; then echo 1
+        else echo 0; fi
+        exit 0
+        ;;
+    *"SELECT COALESCE(MAX(enabled),0) FROM modules_state WHERE module_pkg_name"*)
+        if [ -f "$MOCK_LSP_DISABLED_FILE" ]; then echo 0
+        elif [ "${MOCK_LSP_ENABLED:-0}" = "1" ]; then echo 1
+        else echo 0; fi
+        exit 0
+        ;;
+    *"SELECT 1 FROM modules_state"*)
+        if [ "${MOCK_LSP_ENABLED:-0}" = "1" ] && [ ! -f "$MOCK_LSP_DISABLED_FILE" ]; then echo 1; fi
+        exit 0
+        ;;
+    *"SELECT 1 FROM modules"*)
+        if [ "${MOCK_LSP_ENABLED:-0}" = "1" ] && [ ! -f "$MOCK_LSP_DISABLED_FILE" ]; then echo 1; fi
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+
 chmod +x "$MOCK_BIN/getprop" "$MOCK_BIN/uname" "$MOCK_BIN/chown" \
     "$MOCK_BIN/chcon" "$MOCK_BIN/restorecon" "$MOCK_BIN/ksud" "$MOCK_BIN/am" \
-    "$MOCK_BIN/pm" "$MOCK_BIN/curl"
+    "$MOCK_BIN/pm" "$MOCK_BIN/curl" "$MOCK_BIN/sqlite3"
 export PATH="$MOCK_BIN:$PATH"
 export KSU=true ARCH=arm64 API=35 BOOTMODE=true
 export KSU_KERNEL_VER_CODE=12000 KSU_VER_CODE=12000
@@ -167,6 +204,8 @@ export OKH_MT_SDCARD_ROOT="$TMP/sdcard"
 export MOCK_MT_PACKAGES="$TMP/installed-mt-packages"
 export MOCK_MT_DOWNLOAD_SOURCE="$ROOT/mt/MT2.26.12.apk"
 export OKH_VOLUME_TEST_KEY=down
+export OKH_LSPOSED_DB="$TMP/lsposed/modules_config.db"
+export MOCK_LSP_DISABLED_FILE="$TMP/lsp-disabled-marker"
 
 PASS=0
 FAIL=0
@@ -229,6 +268,11 @@ reset_fixture() {
     rm -rf "$TMP/data"
     rm -rf "$OKH_MT_APP_DATA_ROOT" "$OKH_MT_SDCARD_ROOT"
     : > "$MOCK_MT_PACKAGES"
+    rm -rf "$TMP/lsposed"
+    mkdir -p "$TMP/lsposed"
+    : > "$OKH_LSPOSED_DB"
+    rm -f "$MOCK_LSP_DISABLED_FILE"
+    export MOCK_LSP_ENABLED=0
     unset OKH_CONFIG_FILE OKH_STATE_DIR NOMOUNT_MIN_KERNEL PATHMASK_KMI_OVERRIDE OKH_PIF_PROP KSUD_BIN MOCK_FAIL_BASE OKH_MT_APK_FILE MOCK_PM_FAIL
     export OKH_VOLUME_TEST_KEY=down
     export OKH_ADB_DIR="$TMP/data/adb"
@@ -543,7 +587,7 @@ expect_grep "I raw bootconfig reports unlocked" "$OKH_ADB_DIR/onekeyhidden/selec
 expect_grep "I no BL guard" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SKIP_ATTESTATION=0$'
 expect_grep "I PIF reinstall allowed" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=1$'
 
-echo "== Scenario J: update mode -> only installed package members; FuseHide excluded; no config writes =="
+echo "== Scenario J: update mode -> update installed Zygisk FuseHide normally; no config writes =="
 reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
 install_baseline_active
 add_active_module playintegrityfix "Play Integrity Fix [INJECT]"
@@ -566,14 +610,15 @@ printf 'OLD-PIF-PROP\n' > "$OKH_ADB_DIR/pif.prop"
 printf 'OLD-FUSE-SNAPSHOT\n' > "$MEDIADE"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "J update-mode installer exits 0"; else fail "J rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
-EXPECTED_J="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
-if [ "$(ksud_sequence)" = "$EXPECTED_J" ]; then pass "J updates installed members including ToolBox, excludes FuseHide and missing Printx"; else fail "J order: $(ksud_sequence)"; fi
-expect_no_file "J FuseHide payload not updated" "$OKH_ADB_DIR/modules_update/zygisk_fusehide"
+EXPECTED_J="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 07-zygisk_fusehide.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_J" ]; then pass "J updates installed members including Zygisk FuseHide and ToolBox, excludes missing Printx"; else fail "J order: $(ksud_sequence)"; fi
+expect_file "J Zygisk FuseHide payload updated normally" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
 expect_no_file "J missing Printx not added" "$OKH_ADB_DIR/modules_update/Printx_Rubbish"
 expect_value "J FuseHide active files untouched" "$OKH_ADB_DIR/modules/zygisk_fusehide/old_version_marker" "old-fusehide-version"
 expect_grep "J selection install mode update" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^INSTALL_MODE=update$'
 expect_grep "J selection UPDATE_MODE=1" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_MODE=1$'
-expect_grep "J selection FuseHide excluded" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_FUSEHIDE=0$'
+expect_grep "J selection Zygisk FuseHide update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_FUSEHIDE=1$'
+expect_grep "J selection no LSPosed FuseHide detected" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_LSP_DETECTED=0$'
 expect_grep "J selection missing Printx skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_PRINTX=0$'
 expect_grep "J selection ToolBox update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_TOOLBOX=1$'
 expect_grep "J selection records no ToolBox config writes" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TEE_TOOLBOX_CONFIG_WRITES=0$'
@@ -617,8 +662,8 @@ add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 add_active_module hybrid_mount "Hybrid Mount"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "K update-mode installer exits 0"; else fail "K rc=$INSTALL_RC"; tail -n 40 "$TMP/install.out"; fi
-EXPECTED_K="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 09-hybrid_mount.zip "
-if [ "$(ksud_sequence)" = "$EXPECTED_K" ]; then pass "K updates installed modules including new ToolBox, skips Xiaomi PathMask and FuseHide"; else fail "K order: $(ksud_sequence)"; fi
+EXPECTED_K="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 09-hybrid_mount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_K" ]; then pass "K updates installed modules including Zygisk FuseHide and ToolBox, skips Xiaomi PathMask"; else fail "K order: $(ksud_sequence)"; fi
 expect_file "K disabled hma-uidfake remains disabled after update" "$OKH_ADB_DIR/modules/hma-uidfake/disable"
 expect_grep "K vendor gate kept off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SOTER_ENABLED=0$'
 expect_grep "K PIF still updated despite vendor" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=1$'
@@ -631,7 +676,8 @@ expect_grep "K fresh default would have been NoMount" "$OKH_ADB_DIR/onekeyhidden
 expect_no_file "K no new NoMount installed" "$OKH_ADB_DIR/modules_update/nomount"
 expect_file "K newly added ToolBox is staged in update mode" "$OKH_ADB_DIR/modules_update/TEE_Auto-ToolBox/module.prop"
 expect_no_file "K PathMask payload not updated" "$OKH_ADB_DIR/modules_update/pathmask"
-expect_no_file "K FuseHide payload not updated" "$OKH_ADB_DIR/modules_update/zygisk_fusehide"
+expect_file "K Zygisk FuseHide payload updated" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
+expect_grep "K selection Zygisk FuseHide update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_FUSEHIDE=1$'
 expect_no_file "K no keybox written in update mode" "$OKH_ADB_DIR/tricky_store/keybox.xml"
 expect_grep "K TEESimulator boot keybox autoupdate OFF despite update mode" "$OKH_ADB_DIR/tricky_store/keybox_update.conf" '^enabled=0$'
 expect_no_file "K no Soter forge written in update mode" "$OKH_ADB_DIR/tricky_store/soter_forge"
@@ -650,12 +696,12 @@ add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 add_active_module nomount "NoMount"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "L update-mode BL guard installer exits 0"; else fail "L rc=$INSTALL_RC"; tail -n 40 "$TMP/install.out"; fi
-EXPECTED_L="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
-if [ "$(ksud_sequence)" = "$EXPECTED_L" ]; then pass "L updates baseline/Printx/ToolBox/mount under BL guard"; else fail "L order: $(ksud_sequence)"; fi
+EXPECTED_L="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_L" ]; then pass "L updates baseline/FuseHide/Printx/ToolBox/mount under BL guard"; else fail "L order: $(ksud_sequence)"; fi
 expect_no_file "L installed PIF not updated under BL guard" "$OKH_ADB_DIR/modules_update/playintegrityfix"
 expect_no_file "L installed TEESim not updated under BL guard" "$OKH_ADB_DIR/modules_update/tricky_store"
 expect_no_file "L installed PathMask not updated under BL guard" "$OKH_ADB_DIR/modules_update/pathmask"
-expect_no_file "L FuseHide never updated" "$OKH_ADB_DIR/modules_update/zygisk_fusehide"
+expect_file "L Zygisk FuseHide updated normally under BL guard" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
 expect_file "L baseline ZN updated" "$OKH_ADB_DIR/modules_update/zygisksu/module.prop"
 expect_file "L Printx updated" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/module.prop"
 expect_file "L mount updated" "$OKH_ADB_DIR/modules_update/nomount/module.prop"
@@ -829,6 +875,53 @@ expect_grep "V bundled variant still installs verified APK via pm" "$MOCK_LOG" '
 expect_grep "V bundled variant configures MT2 pref" "$OKH_MT_APP_DATA_ROOT/bin.mt.plus/shared_prefs/bin.mt.plus_preferences.xml" "<string name=\"mt2_path\">/sdcard/$HEX8-MT</string>"
 expect_grep "V selection MT result configured" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MT_MANAGER_RESULT=configured$'
 rm -rf "$STAGE/mt"
+
+echo "== Scenario W: update mode + enabled LSPosed FuseHide -> install Zygisk, disable LSPosed, reconfigure =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+install_baseline_active
+export MOCK_LSP_ENABLED=1
+mkdir -p "$(dirname "$MEDIADE")"
+printf 'OLD-LSP-SNAPSHOT\n' > "$MEDIADE"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "W LSPosed-to-Zygisk migration exits 0"; else fail "W rc=$INSTALL_RC"; tail -n 50 "$TMP/install.out"; fi
+EXPECTED_W="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 07-zygisk_fusehide.zip 10-tee_auto_toolbox.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_W" ]; then pass "W LSPosed-only install gets Zygisk FuseHide in update mode"; else fail "W order: $(ksud_sequence)"; fi
+expect_grep "W output detects LSPosed FuseHide" "$TMP/install.out" '检测到 LSPosed 版 FuseHide'
+expect_file "W Zygisk FuseHide staged for install" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
+expect_grep "W LSPosed modules table disable issued" "$MOCK_LOG" '^sqlite3 lsp_disable modules$'
+expect_grep "W LSPosed modules_state table disable issued" "$MOCK_LOG" '^sqlite3 lsp_disable modules_state$'
+expect_file "W LSPosed module marked disabled" "$MOCK_LSP_DISABLED_FILE"
+expect_grep "W selection detects LSPosed FuseHide" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_LSP_DETECTED=1$'
+expect_grep "W selection chooses FuseHide install in update mode" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_FUSEHIDE=1$'
+expect_grep "W selection LSPosed module disabled" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_LSP_DISABLED=1$'
+expect_grep "W selection FuseHide reconfigured" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_RECONFIGURED=1$'
+expect_file "W FuseHide configured marker refreshed" "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
+expect_no_file "W no pending reconfigure marker after immediate success" "$OKH_ADB_DIR/onekeyhidden/fusehide_reconfigure"
+if cmp -s "$STAGE/assets/fusehide_hide_config_snapshot.xml" "$MEDIADE"; then pass "W FuseHide snapshot rewritten during migration"; else fail "W FuseHide snapshot not rewritten"; fi
+expect_file "W FuseHide app prefs rewritten during migration" "$APPPREFS"
+expect_grep "W FuseHide app config contains enabled switch" "$APPPREFS" 'name="enable_hide_all_root_entries" value="true"'
+expect_file "W update_only marker still present for PIF skip" "$OKH_ADB_DIR/onekeyhidden/update_only"
+
+echo "== Scenario X: LSPosed FuseHide + auto-disabled Zygisk FuseHide -> overwrite, re-enable Zygisk, clear arbitration flags =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+install_baseline_active
+add_active_module zygisk_fusehide "Zygisk - FuseHide"
+: > "$OKH_ADB_DIR/modules/zygisk_fusehide/disable"
+: > "$OKH_ADB_DIR/modules/zygisk_fusehide/lsp_scope_enabled"
+export MOCK_LSP_ENABLED=1
+mkdir -p "$(dirname "$MEDIADE")"
+printf 'OLD-LSP-SNAPSHOT\n' > "$MEDIADE"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "X dual-backend migration exits 0"; else fail "X rc=$INSTALL_RC"; tail -n 50 "$TMP/install.out"; fi
+if [ "$(ksud_sequence)" = "$EXPECTED_W" ]; then pass "X updates existing Zygisk FuseHide while disabling LSPosed backend"; else fail "X order: $(ksud_sequence)"; fi
+expect_file "X Zygisk FuseHide package updated" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
+expect_no_file "X auto-disable marker removed so Zygisk FuseHide is enabled" "$OKH_ADB_DIR/modules/zygisk_fusehide/disable"
+expect_no_file "X active LSP arbitration flag removed" "$OKH_ADB_DIR/modules/zygisk_fusehide/lsp_scope_enabled"
+expect_no_file "X staged LSP arbitration flag removed" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/lsp_scope_enabled"
+expect_file "X LSPosed module disabled in database mock" "$MOCK_LSP_DISABLED_FILE"
+expect_grep "X selection reports LSPosed disabled" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_LSP_DISABLED=1$'
+expect_grep "X selection reports FuseHide reconfigured" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_RECONFIGURED=1$'
+if cmp -s "$STAGE/assets/fusehide_hide_config_snapshot.xml" "$MEDIADE"; then pass "X FuseHide snapshot rewritten during dual-backend migration"; else fail "X FuseHide snapshot not rewritten"; fi
 
 printf '\nPASS=%s FAIL=%s\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

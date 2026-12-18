@@ -22,6 +22,16 @@ okh_enforce_latest_release
 # The actual install/configuration runs near the end of this installer.
 okh_prompt_mt_manager
 
+# Detect the LSPosed/libxposed FuseHide backend before changing any state. The
+# Zygisk backend normally disables itself when LSPosed has FuseHide enabled, so
+# migrate those installs to the Zygisk backend and remove that arbitration flag.
+FUSEHIDE_LSP_DETECTED=0
+if okh_lsposed_fusehide_enabled; then
+    FUSEHIDE_LSP_DETECTED=1
+fi
+FUSEHIDE_LSP_DISABLED=0
+FUSEHIDE_RECONFIGURED=0
+
 # Update mode is decided from the modules that were active before this install
 # started. Keeping the three baseline modules is the marker of an existing
 # installation; a previous OneStepHidden state marker is not required.
@@ -43,6 +53,7 @@ if [ -n "${OKH_STATE_DIR:-}" ] && [ "$OKH_STATE_DIR" != "/" ]; then
         rm -f "$OKH_STATE_DIR/install.complete" "$OKH_STATE_DIR/selection.env" \
             "$OKH_STATE_DIR/fusehide_configured" "$OKH_STATE_DIR/pif_configured" \
             "$OKH_STATE_DIR/pif.failed" "$OKH_STATE_DIR/attestation_skipped" \
+            "$OKH_STATE_DIR/fusehide_reconfigure" \
             "$OKH_STATE_DIR/update_only" 2>/dev/null
     fi
     : > "$OKH_STATE_DIR/install.log"
@@ -147,12 +158,14 @@ else
     SOTER_ENABLED=$VENDOR_ELIGIBLE
 fi
 
-# Action flags. In update mode every candidate must already be installed and
-# must also be present in this package (otherwise ksud cannot update it).
-# FuseHide is intentionally never an update candidate.
+# Action flags. In update mode a module normally needs to be already installed
+# and present in this package. FuseHide is special: LSPosed FuseHide triggers a
+# migration to the bundled Zygisk build, while an already-installed Zygisk build
+# is updated normally; without either backend it is not added in update mode.
 UPDATE_ZYGISKSU=0
 UPDATE_HMAOSS=0
 UPDATE_HMAUID=0
+UPDATE_FUSEHIDE=0
 UPDATE_PRINTX=0
 UPDATE_TOOLBOX=0
 UPDATE_MOUNT=0
@@ -164,6 +177,9 @@ if [ "$UPDATE_MODE" = "1" ]; then
     if okh_module_installed hma_oss_zygisk && [ -f "$OKH_HOME/payload/02-hma_oss_zygisk.zip" ]; then UPDATE_HMAOSS=1; fi
     if okh_module_installed hma-uidfake && [ -f "$OKH_HOME/payload/03-hma_uidfake.zip" ]; then UPDATE_HMAUID=1; fi
     if okh_module_installed Printx_Rubbish && [ -f "$OKH_HOME/payload/06-printx_rubbish.zip" ]; then UPDATE_PRINTX=1; fi
+    if [ "$FUSEHIDE_LSP_DETECTED" = "1" ] || { okh_module_installed "$OKH_FUSEHIDE_MODULE_ID" && [ -f "$OKH_HOME/payload/07-zygisk_fusehide.zip" ]; }; then
+        UPDATE_FUSEHIDE=1
+    fi
     # TEE_Auto-ToolBox is explicitly requested for this release; like Printx it
     # is installed in update mode too, so older OneStepHidden environments get
     # the new toolbox instead of being permanently unable to receive new modules.
@@ -175,6 +191,7 @@ else
     UPDATE_ZYGISKSU=1
     UPDATE_HMAOSS=1
     UPDATE_HMAUID=1
+    UPDATE_FUSEHIDE=1
     UPDATE_PRINTX=1
     UPDATE_TOOLBOX=1
     PIF_REQUIRED=$PIF_GATE
@@ -251,7 +268,7 @@ fi
 okh_emit ""
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit "- 模式: 更新模式（zygisksu + hma_oss_zygisk + hma-uidfake 均已安装）"
-    okh_emit "- 策略: 只更新当前已安装且新包包含的模块；不新增缺失模块；不改写配置（仅下文关闭 TEESimulator 启动自动更新）；FuseHide 不更新"
+    okh_emit "- 策略: 只更新当前已安装且新包包含的模块；不新增缺失模块；除已说明的明确例外外不改写配置"
 else
     okh_emit "- 模式: 全新安装/补装"
 fi
@@ -278,6 +295,13 @@ if [ "$UPDATE_MODE" = "1" ]; then
 else
     okh_emit "- 挂载元模块: $MOUNT_LABEL（内核 >= $NOMOUNT_MIN_KERNEL 用 NoMount，否则 Hybrid Mount）"
 fi
+if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
+    okh_emit "- FuseHide: 检测到 LSPosed 版；将覆盖安装 Zygisk 版、在 LSPosed 中关闭它并重新配置"
+elif [ "$UPDATE_FUSEHIDE" = "1" ]; then
+    okh_emit "- FuseHide: 已安装 Zygisk 版；按正常规则更新模块包，保留现有配置"
+elif [ "$UPDATE_MODE" = "1" ]; then
+    okh_emit "- FuseHide: 未检测到 Zygisk 版或启用的 LSPosed 版；更新模式不新增"
+fi
 
 {
     printf 'INSTALL_MODE=%s\n' "$([ "$UPDATE_MODE" = "1" ] && printf 'update' || printf 'fresh')"
@@ -299,7 +323,8 @@ fi
     printf 'UPDATE_ZYGISKSU=%s\n' "$UPDATE_ZYGISKSU"
     printf 'UPDATE_HMAOSS=%s\n' "$UPDATE_HMAOSS"
     printf 'UPDATE_HMAUID=%s\n' "$UPDATE_HMAUID"
-    printf 'UPDATE_FUSEHIDE=0\n'
+    printf 'UPDATE_FUSEHIDE=%s\n' "$UPDATE_FUSEHIDE"
+    printf 'FUSEHIDE_LSP_DETECTED=%s\n' "$FUSEHIDE_LSP_DETECTED"
     printf 'UPDATE_PRINTX=%s\n' "$UPDATE_PRINTX"
     printf 'UPDATE_TOOLBOX=%s\n' "$UPDATE_TOOLBOX"
     printf 'TEE_TOOLBOX_CONFIG_WRITES=0\n'
@@ -328,12 +353,16 @@ fi
 
 if [ "$UPDATE_MODE" = "1" ]; then
     printf 'mode=update\nreason=three-baseline-modules-already-installed\n' > "$OKH_STATE_DIR/update_only"
-    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_HMAUID + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_TOOLBOX + UPDATE_MOUNT))
+    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_HMAUID + UPDATE_FUSEHIDE + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_TOOLBOX + UPDATE_MOUNT))
 else
     rm -f "$OKH_STATE_DIR/update_only" 2>/dev/null
     # Fresh mode: ZN + two HMA modules + FuseHide + Printx + TEE_Auto-ToolBox
     # + mount (7), plus PIF, TEESimulator and PathMask when their gates allow.
     OKH_TOTAL_STEPS=$((7 + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
+fi
+
+if [ "$UPDATE_MODE" = "1" ] && [ "$FUSEHIDE_LSP_DETECTED" != "1" ]; then
+    rm -f "$OKH_STATE_DIR/fusehide_reconfigure" 2>/dev/null
 fi
 
 # Before installing Zygisk Next, mark NyaZygisk / ReZygisk for KernelSU removal
@@ -455,12 +484,46 @@ elif [ "$SKIP_ATTESTATION" = "1" ]; then
     okh_log "skipped pathmask due to BL relock guard"
 fi
 
-if [ "$UPDATE_MODE" = "1" ]; then
-    okh_emit "- 更新模式按约定排除 FuseHide：不更新其模块包，也不改写其配置"
-    okh_log "update mode: FuseHide excluded"
-else
-    okh_begin_step "安装 FuseHide"
+if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_FUSEHIDE" = "1" ]; then
+    if [ "$UPDATE_MODE" = "1" ]; then
+        if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
+            okh_emit "- 检测到 LSPosed 版 FuseHide：覆盖安装 Zygisk 版，随后关闭 LSPosed 模块并重新配置"
+            okh_log "FuseHide LSPosed backend detected in update mode; migrating to Zygisk"
+            okh_begin_step "迁移 FuseHide：安装 Zygisk 版"
+        else
+            okh_begin_step "更新 Zygisk - FuseHide"
+        fi
+    else
+        if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
+            okh_emit "- 检测到 LSPosed 版 FuseHide：安装 Zygisk 版后关闭 LSPosed 模块并重新配置"
+        fi
+        okh_begin_step "安装 FuseHide"
+    fi
     okh_install_one zygisk_fusehide payload/07-zygisk_fusehide.zip "Zygisk - FuseHide"
+
+    if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
+        if okh_disable_lsp_fusehide; then
+            FUSEHIDE_LSP_DISABLED=1
+            okh_emit "- 已在 LSPosed 中关闭 FuseHide（$OKH_FUSEHIDE_APP），后续由 Zygisk 后端注入"
+            okh_log "disabled LSPosed FuseHide module in $OKH_LSPOSED_DB"
+        else
+            FUSEHIDE_LSP_DISABLED=0
+            okh_emit "! 未能关闭 FuseHide 的 LSPosed 模块（缺少 sqlite3 或数据库不可写）"
+            okh_emit "! 请手动在 LSPosed 里关闭 $OKH_FUSEHIDE_APP，否则 Zygisk 版可能在启动时自行停用"
+            okh_log "failed to disable LSPosed FuseHide module; manual action required"
+        fi
+        # FuseHide's Zygisk post-fs-data hook writes these markers when it sees
+        # LSPosed also injecting. After disabling LSPosed, clear them so the new
+        # Zygisk backend is actually enabled on the next boot.
+        rm -f \
+            "$OKH_MODULES_DIR/$OKH_FUSEHIDE_MODULE_ID/lsp_scope_enabled" \
+            "$OKH_MODULES_DIR/$OKH_FUSEHIDE_MODULE_ID/disable" \
+            "$OKH_MODULES_UPDATE_DIR/$OKH_FUSEHIDE_MODULE_ID/lsp_scope_enabled" \
+            "$OKH_MODULES_UPDATE_DIR/$OKH_FUSEHIDE_MODULE_ID/disable" 2>/dev/null
+        okh_emit "- 已移除 FuseHide 的 LSP 仲裁/自禁用标记，启用 Zygisk 后端"
+    fi
+else
+    okh_emit "- 跳过更新 FuseHide（未检测到 Zygisk 版或启用的 LSPosed 版）"
 fi
 
 if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_PRINTX" = "1" ]; then
@@ -505,16 +568,44 @@ if [ "$TEESIM_REQUIRED" = "1" ]; then
     printf 'TEESIM_KEYBOX_AUTOUPDATE=disabled\n' >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
 fi
 
+# LSPosed FuseHide → Zygisk FuseHide migration must rewrite the FuseHide
+# snapshot even though this is update mode. If the immediate write has no usable
+# MediaProvider target, leave a marker so post-fs-data retries before boot.
+if [ "$UPDATE_MODE" = "1" ] && [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
+    okh_emit ""
+    okh_emit "== FuseHide 重新配置（LSPosed → Zygisk 迁移） =="
+    if okh_configure_fusehide; then
+        FUSEHIDE_RECONFIGURED=1
+        printf 'configured=%s\n' "$(okh_now)" > "$OKH_STATE_DIR/fusehide_configured"
+        rm -f "$OKH_STATE_DIR/fusehide_reconfigure" 2>/dev/null
+        okh_emit "- FuseHide 快照与配置已重新写入"
+        okh_log "FuseHide configuration rewritten after LSPosed-to-Zygisk migration"
+    else
+        FUSEHIDE_RECONFIGURED=0
+        printf 'pending=%s\n' "$(okh_now)" > "$OKH_STATE_DIR/fusehide_reconfigure"
+        okh_emit "! 安装阶段无法写入 FuseHide 快照；已标记首次开机 post-fs-data 再重试"
+        okh_log "FuseHide migration reconfigure pending; post-fs-data will retry"
+    fi
+fi
+printf 'FUSEHIDE_LSP_DISABLED=%s\n' "$FUSEHIDE_LSP_DISABLED" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+printf 'FUSEHIDE_RECONFIGURED=%s\n' "$FUSEHIDE_RECONFIGURED" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+
 # ---------------------------------------------------------------------------
 # Configuration. Values and file names follow the bundled releases' own code.
 # ---------------------------------------------------------------------------
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit ""
-    okh_emit "== 更新模式：只替换模块包（仅额外关闭 TEESimulator 启动自动更新） =="
+    okh_emit "== 更新模式：只替换模块包（LSPosed→Zygisk 的 FuseHide 迁移除外） =="
     okh_emit "- 保留现有 Zygisk Next、TEESimulator、PIF、FuseHide 配置与原状态"
-    okh_emit "- keybox_update.conf 的 enabled 已强制设为 0；不写入 keybox、不重设 Soter、不改 pif.prop、不重写 FuseHide 快照"
-    okh_emit "- 不启动 PIF autopif，也不重新写入 FuseHide 首启配置"
-    okh_log "update mode: skipped all module configuration writes"
+    okh_emit "- keybox_update.conf 的 enabled 已强制设为 0；不写入 keybox、不重设 Soter、不改 pif.prop"
+    if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
+        okh_emit "- 已因 LSPosed→Zygisk 迁移重新写入 FuseHide 快照；普通 Zygisk FuseHide 更新不改写快照"
+        okh_emit "- 不启动 PIF autopif；FuseHide 已在迁移时重新配置"
+    else
+        okh_emit "- 普通更新不重写 FuseHide 快照"
+        okh_emit "- 不启动 PIF autopif，也不重新写入 FuseHide 首启配置"
+    fi
+    okh_log "update mode: skipped ordinary module configuration writes"
 else
 okh_emit ""
 okh_emit "== 配置模块 =="
@@ -619,8 +710,15 @@ okh_emit "=================================================="
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit " 模块更新完成，请重启设备。"
     okh_emit " 本次只更新原来已安装且新包包含的模块；不新增模块。"
-    okh_emit " 除关闭 TEESimulator 启动自动更新外，不重写其他配置。"
-    okh_emit " FuseHide 已排除在更新之外；首启配置与 PIF autopif 不会重新执行。"
+    okh_emit " 除 TEESimulator 安全项、LSP→Zygisk 的 FuseHide 迁移和用户选择的 MT 配置外，不重写其他配置。"
+    if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
+        okh_emit " FuseHide 已覆盖安装 Zygisk 版并重新配置；请在重启后确认 LSPosed 中已关闭 FuseHide。"
+    elif [ "$UPDATE_FUSEHIDE" = "1" ]; then
+        okh_emit " Zygisk FuseHide 已正常更新模块包，现有隐藏配置保留。"
+    else
+        okh_emit " 未检测到 FuseHide 的 Zygisk 版或启用的 LSPosed 版，更新模式未新增它。"
+    fi
+    okh_emit " PIF autopif 不会重新执行。"
     if [ "$SKIP_ATTESTATION" = "1" ]; then
         okh_emit " ! BL 回锁保护：即使已安装，也未更新 TEESimulator、PIF、PathMask"
     fi

@@ -6,6 +6,60 @@
 
 OKH_FUSEHIDE_APP=io.github.xiaotong6666.fusehide
 OKH_FUSEHIDE_PACKAGES='com.android.providers.media.module com.google.android.providers.media.module'
+OKH_FUSEHIDE_MODULE_ID=zygisk_fusehide
+OKH_LSPOSED_DB=${OKH_LSPOSED_DB:-/data/adb/lspd/config/modules_config.db}
+
+okh_find_sqlite3() {
+    if [ -n "${OKH_SQLITE3_BIN:-}" ] && [ -x "$OKH_SQLITE3_BIN" ]; then
+        printf '%s\n' "$OKH_SQLITE3_BIN"
+        return 0
+    fi
+    if command -v sqlite3 >/dev/null 2>&1; then
+        command -v sqlite3
+        return 0
+    fi
+    return 1
+}
+
+# Detect the LSPosed/libxposed FuseHide backend. The FuseHide Zygisk module
+# already understands the same LSPosed scope database and leaves an
+# lsp_scope_enabled marker when it has detected a duplicate backend. Prefer
+# those signals; otherwise query the two schemas used by LSPosed itself.
+okh_lsposed_fusehide_enabled() {
+    for _okh_flag in \
+        "$OKH_MODULES_DIR/$OKH_FUSEHIDE_MODULE_ID/lsp_scope_enabled" \
+        "$OKH_MODULES_UPDATE_DIR/$OKH_FUSEHIDE_MODULE_ID/lsp_scope_enabled"
+    do
+        [ -e "$_okh_flag" ] && return 0
+    done
+    [ -r "$OKH_LSPOSED_DB" ] || return 1
+    _okh_sqlite=$(okh_find_sqlite3) || return 1
+
+    _okh_sql="SELECT 1 FROM modules m JOIN scope s ON m.mid = s.mid WHERE m.module_pkg_name='$OKH_FUSEHIDE_APP' AND s.app_pkg_name IN ('com.android.providers.media.module', 'com.google.android.providers.media.module') AND s.user_id=0 AND m.enabled=1 LIMIT 1;"
+    _okh_lsp_result=$("$_okh_sqlite" "$OKH_LSPOSED_DB" "$_okh_sql" 2>/dev/null) || _okh_lsp_result=""
+    [ "$(printf '%s' "$_okh_lsp_result" | tr -d '[:space:]')" = "1" ] && return 0
+
+    _okh_sql="SELECT 1 FROM modules_state ms JOIN scope s ON ms.module_pkg_name = s.module_pkg_name AND ms.user_id = s.user_id WHERE ms.module_pkg_name='$OKH_FUSEHIDE_APP' AND s.app_pkg_name IN ('com.android.providers.media.module', 'com.google.android.providers.media.module') AND ms.user_id=0 AND ms.enabled=1 LIMIT 1;"
+    _okh_lsp_result=$("$_okh_sqlite" "$OKH_LSPOSED_DB" "$_okh_sql" 2>/dev/null) || _okh_lsp_result=""
+    [ "$(printf '%s' "$_okh_lsp_result" | tr -d '[:space:]')" = "1" ] && return 0
+    return 1
+}
+
+# Turn off FuseHide in the LSPosed module database. Returns non-zero if the
+# database cannot be updated or the module still reads as enabled.
+okh_disable_lsp_fusehide() {
+    [ -f "$OKH_LSPOSED_DB" ] || return 1
+    _okh_sqlite=$(okh_find_sqlite3) || return 1
+    "$_okh_sqlite" "$OKH_LSPOSED_DB" "PRAGMA busy_timeout=5000; UPDATE modules SET enabled=0 WHERE module_pkg_name='$OKH_FUSEHIDE_APP';" >/dev/null 2>&1 || return 1
+    # Older LSPosed versions only have modules; newer versions mirror state per
+    # user. Updating it when present prevents a different per-user value.
+    "$_okh_sqlite" "$OKH_LSPOSED_DB" "PRAGMA busy_timeout=5000; UPDATE modules_state SET enabled=0 WHERE module_pkg_name='$OKH_FUSEHIDE_APP';" >/dev/null 2>&1 || true
+    _okh_lsp_result=$("$_okh_sqlite" "$OKH_LSPOSED_DB" "SELECT COALESCE(MAX(enabled),0) FROM modules WHERE module_pkg_name='$OKH_FUSEHIDE_APP';" 2>/dev/null) || return 1
+    [ "$(printf '%s' "$_okh_lsp_result" | tr -d '[:space:]')" = "0" ] || return 1
+    _okh_lsp_result=$("$_okh_sqlite" "$OKH_LSPOSED_DB" "SELECT COALESCE(MAX(enabled),0) FROM modules_state WHERE module_pkg_name='$OKH_FUSEHIDE_APP';" 2>/dev/null) || _okh_lsp_result="0"
+    [ "$(printf '%s' "$_okh_lsp_result" | tr -d '[:space:]')" = "0" ] || return 1
+    return 0
+}
 
 okh_package_owner() {
     _okh_pkg=$1

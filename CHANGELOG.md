@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.4 — 待发布（攒到下次 release）
+
+- 更新模式现在会识别 FuseHide 后端：
+  - **已启用 LSPosed / libxposed 版 FuseHide**（通过 FuseHide 的 `lsp_scope_enabled` 标记，或 LSPosed 数据库 `/data/adb/lspd/config/modules_config.db` 的 `modules` / `modules_state` 中 FuseHide 处于启用且已给 MediaProvider 作用域）→ 覆盖安装内置 Zygisk 版 FuseHide；在 LSPosed 数据库中关闭 `io.github.xiaotong6666.fusehide`，清掉 `lsp_scope_enabled` 和自禁用 `disable` 标记让 Zygisk 后端重新启用，并重新写入 FuseHide 隐藏配置/快照。更新模式原先的 `update_only` 保留，PIF autopif 仍不重跑；若安装时无法写 FuseHide 快照，会写 `fusehide_reconfigure` 让 `post-fs-data.sh` 开机前重试。
+  - **已安装 Zygisk 版 FuseHide**（`zygisk_fusehide`，且没有启用 LSPosed 版）→ 按正常更新规则更新模块包，保留现有隐藏配置，不再像 v1.0.3 那样排除。
+  - 两者都没有 → 更新模式仍不新增 FuseHide。
+- 全新安装 HMA-OSS 时，不阻止其自带管理器桌面应用安装：载荷和上游 `customize.d/35-install-manager-app.sh` 保持原样，仍会执行 `pm install --user ... manager.apk`；测试固定检查该步骤和 `manager.apk` 存在。
+- 本版本暂未发布、未打 tag，先攒着；下次 release 再确定日期并更新本节标题。
+
 ## v1.0.3 — 2026-12-19
 
 - 更新内置 **NoMount** 模块：从 v2.3.1 (785) 升级到 **v2.4.0 (875)**，载荷来自 `261219/COMMON/Mount/NoMount-v2.4.0-release-875.zip`（固定 SHA-256 `4cdba64f9ae475de7b9cae0a698f22f8637cc70a8d47526c298a215da40ad8ce`）；NoMount 自己的 `module.prop`、模块 ID `nomount`、安装脚本与 WebUI 均保持上游原样。

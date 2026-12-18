@@ -99,6 +99,13 @@ with ZipFile(ROOT / "payload" / "08-nomount.zip") as archive:
     check("version=v2.4.0 (875)" in prop, "NoMount payload is the v2.4.0 (875) release")
     check("versionCode=875" in prop, "NoMount payload versionCode is 875")
 
+with ZipFile(ROOT / "payload" / "02-hma_oss_zygisk.zip") as archive:
+    hma_names = archive.namelist()
+    hma_manager = archive.read("customize.d/35-install-manager-app.sh").decode("utf-8")
+    check("manager.apk" in hma_names, "HMA-OSS payload still contains its desktop manager APK")
+    check("customize.d/35-install-manager-app.sh" in hma_names, "HMA-OSS fresh install keeps its manager-app installer")
+    check("pm install --user" in hma_manager and "manager.apk" in hma_manager, "HMA-OSS manager app install step is not blocked or rewritten")
+
 with ZipFile(ROOT / "payload" / "10-tee_auto_toolbox.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
     check("versionCode=20261201" in prop, "TEE_Auto-ToolBox payload is the v1.0 build")

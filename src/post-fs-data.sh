@@ -11,7 +11,17 @@ export OKH_HOME
 [ -f "$OKH_STATE_DIR/install.complete" ] || exit 0
 
 if [ -f "$OKH_STATE_DIR/update_only" ]; then
-    okh_log "post-fs-data: update-only mode; leaving existing FuseHide configuration untouched"
+    if [ -f "$OKH_STATE_DIR/fusehide_reconfigure" ]; then
+        if okh_configure_fusehide; then
+            printf 'configured=%s\n' "$(okh_now)" > "$OKH_STATE_DIR/fusehide_configured"
+            rm -f "$OKH_STATE_DIR/fusehide_reconfigure" 2>/dev/null
+            okh_log "post-fs-data: FuseHide configuration applied after LSPosed-to-Zygisk migration"
+        else
+            okh_log "post-fs-data: FuseHide migration reconfigure retry found no usable target"
+        fi
+    else
+        okh_log "post-fs-data: update-only mode; leaving existing FuseHide configuration untouched"
+    fi
     exit 0
 fi
 

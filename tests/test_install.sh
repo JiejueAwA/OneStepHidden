@@ -204,6 +204,9 @@ export OKH_MT_SDCARD_ROOT="$TMP/sdcard"
 export MOCK_MT_PACKAGES="$TMP/installed-mt-packages"
 export MOCK_MT_DOWNLOAD_SOURCE="$ROOT/mt/MT2.26.12.apk"
 export OKH_VOLUME_TEST_KEY=down
+export OKH_COPYRIGHT_DELAY=0
+export OKH_GUARD_REMOVE_TEST_KEY=down
+export OKH_FUSEHIDE_INSTALL_TEST_KEY=down
 export OKH_LSPOSED_DB="$TMP/lsposed/modules_config.db"
 export MOCK_LSP_DISABLED_FILE="$TMP/lsp-disabled-marker"
 
@@ -275,6 +278,8 @@ reset_fixture() {
     export MOCK_LSP_ENABLED=0
     unset OKH_CONFIG_FILE OKH_STATE_DIR NOMOUNT_MIN_KERNEL PATHMASK_KMI_OVERRIDE OKH_PIF_PROP KSUD_BIN MOCK_FAIL_BASE OKH_MT_APK_FILE MOCK_PM_FAIL
     export OKH_VOLUME_TEST_KEY=down
+    export OKH_GUARD_REMOVE_TEST_KEY=down
+    export OKH_FUSEHIDE_INSTALL_TEST_KEY=down
     export OKH_ADB_DIR="$TMP/data/adb"
     export OKH_USER_ROOT="$TMP/data"
     mkdir -p "$OKH_ADB_DIR/modules" "$OKH_ADB_DIR/modules_update"
@@ -476,13 +481,19 @@ expect_no_file "uninstall removes OneKeyHidden state" "$OKH_ADB_DIR/onekeyhidden
 expect_file "uninstall leaves child module installed" "$OKH_ADB_DIR/modules/playintegrityfix/module.prop"
 expect_file "uninstall leaves keybox in place" "$OKH_ADB_DIR/tricky_store/keybox.xml"
 
-echo "== Scenario B: Xiaomi/Redmi Snapdragon below 5.10 threshold =="
+echo "== Scenario B: Xiaomi/Redmi Snapdragon below 5.10 -> skip/uninstall HMA UID Fake =="
 unset FAKE_AUTOPIF_COUNTER FAKE_AUTOPIF_NEED PIF_RETRIES PIF_RETRY_DELAY PIF_WAIT_SECONDS PIF_NETWORK_WAIT_SECONDS
 reset_fixture Xiaomi Redmi 12 '5.9.99-custom' Qualcomm kalama kalama
+add_active_module hma-uidfake "HMA UID Fake"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "B installer exits 0"; else fail "B installer exits 0 (rc=$INSTALL_RC)"; tail -n 25 "$TMP/install.out"; fi
-EXPECTED_B="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 09-hybrid_mount.zip "
-if [ "$(ksud_sequence)" = "$EXPECTED_B" ]; then pass "B skips PathMask, installs Printx, and uses Hybrid Mount"; else fail "B order: $(ksud_sequence)"; fi
+EXPECTED_B="01-zygisksu.zip 02-hma_oss_zygisk.zip 04-playintegrityfix.zip 05-tricky_store.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 09-hybrid_mount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_B" ]; then pass "B skips HMA UID Fake and PathMask, installs Printx, and uses Hybrid Mount"; else fail "B order: $(ksud_sequence)"; fi
+expect_file "B existing HMA UID Fake marked for removal on kernel below 5.10" "$OKH_ADB_DIR/modules/hma-uidfake/remove"
+expect_no_file "B HMA UID Fake not installed/updated at runtime" "$OKH_ADB_DIR/modules_update/hma-uidfake"
+expect_grep "B selection marks low-kernel HMA UID Fake skip" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^LOW_KERNEL_NO_HMA_UIDFAKE=1$'
+expect_grep "B selection HMA UID Fake action off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_HMAUID=0$'
+expect_grep "B ending prints the requested low-KMI HMA FakeUID warning" "$TMP/install.out" '当前内核KMI过低，无法使用HMA FakeUID 已跳过安装 请自行寻找同类模块代替'
 expect_no_file "B Soter compatibility removed" "$OKH_ADB_DIR/tricky_store/soter_forge"
 expect_value "B Soter disabled marker" "$OKH_ADB_DIR/tricky_store/soter_forge_disabled" "1"
 expect_value "B Soter toggle 0" "$OKH_ADB_DIR/tricky_store/soter_forge_toggle" "0"
@@ -534,13 +545,25 @@ echo "== Scenario G: BL reads locked, no active BL-hiding module -> skip TEESim/
 reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef' Qualcomm kalama kalama locked
 add_active_module zygisk_shamiko "Shamiko"
 : > "$OKH_ADB_DIR/modules/zygisk_shamiko/disable"
+mkdir -p "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
+: > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign"
+: > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.pending"
+: > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign_keybox.xml"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "G installer exits 0 under BL-relock guard"; else fail "G rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
-EXPECTED_G="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
-if [ "$(ksud_sequence)" = "$EXPECTED_G" ]; then pass "G installs ZN/HMA/FuseHide/Printx/ToolBox/mount only"; else fail "G order: $(ksud_sequence)"; fi
+EXPECTED_G="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_G" ]; then pass "G installs ZN/HMA/FuseHide/Printx/mount only (ToolBox protected)"; else fail "G order: $(ksud_sequence)"; fi
 expect_no_file "G TEESimulator not installed" "$OKH_ADB_DIR/modules_update/tricky_store"
 expect_no_file "G PIF not installed" "$OKH_ADB_DIR/modules_update/playintegrityfix"
 expect_no_file "G PathMask not installed" "$OKH_ADB_DIR/modules_update/pathmask"
+expect_no_file "G TEE_Auto-ToolBox not installed under BL guard" "$OKH_ADB_DIR/modules_update/TEE_Auto-ToolBox"
+expect_grep "G selection skips TEE_Auto-ToolBox under BL guard" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_TOOLBOX=0$'
+expect_no_file "G TEE Auto auto_sign live flag disabled" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign"
+expect_no_file "G TEE Auto pending keybox disabled" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.pending"
+expect_no_file "G TEE Auto generated keybox disabled" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign_keybox.xml"
+expect_file "G TEE Auto auto_sign saved with disabled suffix" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.disabled-by-onekeyhidden"
+expect_file "G TEE Auto pending state saved with disabled suffix" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.pending.disabled-by-onekeyhidden"
+expect_file "G TEE Auto generated keybox saved with disabled suffix" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign_keybox.xml.disabled-by-onekeyhidden"
 expect_no_file "G keybox not written" "$OKH_ADB_DIR/tricky_store/keybox.xml"
 expect_no_file "G TEESimulator keybox autoupdate config not written under BL guard" "$OKH_ADB_DIR/tricky_store/keybox_update.conf"
 expect_no_file "G PIF prop not written" "$OKH_ADB_DIR/pif.prop"
@@ -563,11 +586,16 @@ expect_file "G FuseHide snapshot still exists" "$OKH_USER_ROOT/user_de/0/com.and
 echo "== Scenario H: BL reads locked but enabled Shamiko exists -> normal stack =="
 reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef' Qualcomm kalama kalama locked
 add_active_module zygisk_shamiko "Shamiko"
+mkdir -p "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
+: > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.disabled-by-onekeyhidden"
+: > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.pending.disabled-by-onekeyhidden"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "H installer exits 0 with BL-hiding module present"; else fail "H rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
 if [ "$(ksud_sequence)" = "$EXPECTED_A" ]; then pass "H installs full 9-payload stack"; else fail "H order: $(ksud_sequence)"; fi
 expect_grep "H selection detects Shamiko" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^BL_HIDING_MODULE=zygisk_shamiko$'
 expect_grep "H no BL guard" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SKIP_ATTESTATION=0$'
+expect_file "H restored TEE Auto auto_sign state when guard no longer applies" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign"
+expect_no_file "H restored pending file no longer has disabled suffix" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.pending.disabled-by-onekeyhidden"
 expect_grep "H TEESim required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TEESIM_REQUIRED=1$'
 expect_grep "H PIF required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=1$'
 expect_grep "H PathMask required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=1$'
@@ -596,6 +624,7 @@ add_active_module pathmask "PathMask 路径遮罩"
 add_active_module zygisk_fusehide "Zygisk - FuseHide"
 add_active_module TEE_Auto-ToolBox "TEE Auto ToolBox"
 add_active_module nomount "NoMount"
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 printf 'old-fusehide-version\n' > "$OKH_ADB_DIR/modules/zygisk_fusehide/old_version_marker"
 mkdir -p "$OKH_ADB_DIR/onekeyhidden" "$OKH_ADB_DIR/zygisksu" "$OKH_ADB_DIR/tricky_store" "$(dirname "$MEDIADE")"
 printf 'old-install-complete\n' > "$OKH_ADB_DIR/onekeyhidden/install.complete"
@@ -610,16 +639,16 @@ printf 'OLD-PIF-PROP\n' > "$OKH_ADB_DIR/pif.prop"
 printf 'OLD-FUSE-SNAPSHOT\n' > "$MEDIADE"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "J update-mode installer exits 0"; else fail "J rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
-EXPECTED_J="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 07-zygisk_fusehide.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
-if [ "$(ksud_sequence)" = "$EXPECTED_J" ]; then pass "J updates installed members including Zygisk FuseHide and ToolBox, excludes missing Printx"; else fail "J order: $(ksud_sequence)"; fi
+EXPECTED_J="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_J" ]; then pass "J updates installed members including Zygisk FuseHide, Printx and ToolBox"; else fail "J order: $(ksud_sequence)"; fi
 expect_file "J Zygisk FuseHide payload updated normally" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
-expect_no_file "J missing Printx not added" "$OKH_ADB_DIR/modules_update/Printx_Rubbish"
+expect_file "J installed Printx_Rubbish update marker triggers update mode and is updated" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/module.prop"
 expect_value "J FuseHide active files untouched" "$OKH_ADB_DIR/modules/zygisk_fusehide/old_version_marker" "old-fusehide-version"
 expect_grep "J selection install mode update" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^INSTALL_MODE=update$'
 expect_grep "J selection UPDATE_MODE=1" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_MODE=1$'
 expect_grep "J selection Zygisk FuseHide update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_FUSEHIDE=1$'
 expect_grep "J selection no LSPosed FuseHide detected" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_LSP_DETECTED=0$'
-expect_grep "J selection missing Printx skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_PRINTX=0$'
+expect_grep "J selection Printx update action (also update mode marker)" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_PRINTX=1$'
 expect_grep "J selection ToolBox update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_TOOLBOX=1$'
 expect_grep "J selection records no ToolBox config writes" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TEE_TOOLBOX_CONFIG_WRITES=0$'
 expect_file "J installed ToolBox package updated" "$OKH_ADB_DIR/modules_update/TEE_Auto-ToolBox/module.prop"
@@ -694,13 +723,23 @@ add_active_module pathmask "PathMask 路径遮罩"
 add_active_module zygisk_fusehide "Zygisk - FuseHide"
 add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 add_active_module nomount "NoMount"
+add_active_module TEE_Auto-ToolBox "TEE Auto ToolBox"
+mkdir -p "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
+: > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign"
+: > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.pending"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "L update-mode BL guard installer exits 0"; else fail "L rc=$INSTALL_RC"; tail -n 40 "$TMP/install.out"; fi
-EXPECTED_L="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
-if [ "$(ksud_sequence)" = "$EXPECTED_L" ]; then pass "L updates baseline/FuseHide/Printx/ToolBox/mount under BL guard"; else fail "L order: $(ksud_sequence)"; fi
+EXPECTED_L="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_L" ]; then pass "L updates baseline/FuseHide/Printx/mount under BL guard, skips TEE Auto"; else fail "L order: $(ksud_sequence)"; fi
 expect_no_file "L installed PIF not updated under BL guard" "$OKH_ADB_DIR/modules_update/playintegrityfix"
 expect_no_file "L installed TEESim not updated under BL guard" "$OKH_ADB_DIR/modules_update/tricky_store"
 expect_no_file "L installed PathMask not updated under BL guard" "$OKH_ADB_DIR/modules_update/pathmask"
+expect_no_file "L installed TEE_Auto-ToolBox not updated under BL guard" "$OKH_ADB_DIR/modules_update/TEE_Auto-ToolBox"
+expect_grep "L selection skips TEE Auto update under BL guard" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_TOOLBOX=0$'
+expect_no_file "L TEE Auto auto_sign live flag disabled" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign"
+expect_no_file "L TEE Auto pending keybox disabled" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.pending"
+expect_file "L TEE Auto auto_sign saved with disabled suffix" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.disabled-by-onekeyhidden"
+expect_file "L TEE Auto pending state saved with disabled suffix" "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.pending.disabled-by-onekeyhidden"
 expect_file "L Zygisk FuseHide updated normally under BL guard" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
 expect_file "L baseline ZN updated" "$OKH_ADB_DIR/modules_update/zygisksu/module.prop"
 expect_file "L Printx updated" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/module.prop"
@@ -724,9 +763,10 @@ expect_no_file "L no PIF worker log" "$OKH_ADB_DIR/onekeyhidden/pif.log"
 echo "== Scenario M: update mode never fails on unsupported KMI when PathMask is not installed =="
 reset_fixture samsung samsung 16 '6.1.75-android16-2-gdeadbeef'
 install_baseline_active
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "M baseline-only update succeeds even without matching KMI payload"; else fail "M rc=$INSTALL_RC"; tail -n 30 "$TMP/install.out"; fi
-if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 10-tee_auto_toolbox.zip " ]; then pass "M updates the three installed baseline modules plus the new ToolBox"; else fail "M order: $(ksud_sequence)"; fi
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "M updates installed members triggered by Printx plus ToolBox"; else fail "M order: $(ksud_sequence)"; fi
 expect_grep "M update mode selected" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_MODE=1$'
 expect_grep "M PathMask action not required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
 expect_no_grep "M no KMI fatal in output" "$TMP/install.out" '没有匹配 KMI'
@@ -736,9 +776,10 @@ echo "== Scenario N: installed PathMask with no matching KMI payload is kept, up
 reset_fixture samsung samsung 16 '6.1.75-android16-2-gdeadbeef'
 install_baseline_active
 add_active_module pathmask "PathMask 路径遮罩"
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "N update succeeds when PathMask KMI payload is unavailable"; else fail "N rc=$INSTALL_RC"; tail -n 30 "$TMP/install.out"; fi
-if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 10-tee_auto_toolbox.zip " ]; then pass "N skips unavailable PathMask payload and updates baseline plus ToolBox"; else fail "N order: $(ksud_sequence)"; fi
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "N skips unavailable PathMask payload and updates Printx-triggered members plus ToolBox"; else fail "N order: $(ksud_sequence)"; fi
 expect_grep "N warning explains unavailable KMI payload" "$TMP/install.out" '当前更新包不含本机匹配 KMI 的 PathMask 载荷'
 expect_grep "N PathMask action turned off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
 expect_grep "N installed PathMask remains old fixture version" "$OKH_ADB_DIR/modules/pathmask/module.prop" '^version=v1\.0\.0$'
@@ -780,13 +821,14 @@ echo "== Scenario R: update mode marks ReZygisk; failed online version lookup wa
 reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
 install_baseline_active
 add_active_module rezygisk "ReZygisk"
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 printf '{}\n' > "$OKH_LATEST_RELEASE_FILE"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "R lookup failure does not block offline update"; else fail "R rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
 expect_grep "R output warns version gate was skipped" "$TMP/install.out" '跳过版本门禁'
 expect_file "R ReZygisk marked for removal before update" "$OKH_ADB_DIR/modules/rezygisk/remove"
 expect_grep "R selection records ReZygisk conflict" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^CONFLICT_ZYGISK_MODULES=rezygisk$'
-if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 10-tee_auto_toolbox.zip " ]; then pass "R update continues for installed baseline plus ToolBox"; else fail "R order: $(ksud_sequence)"; fi
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "R update continues for installed baseline plus Printx and ToolBox"; else fail "R order: $(ksud_sequence)"; fi
 
 HEX8='[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
 
@@ -879,12 +921,13 @@ rm -rf "$STAGE/mt"
 echo "== Scenario W: update mode + enabled LSPosed FuseHide -> install Zygisk, disable LSPosed, reconfigure =="
 reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
 install_baseline_active
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 export MOCK_LSP_ENABLED=1
 mkdir -p "$(dirname "$MEDIADE")"
 printf 'OLD-LSP-SNAPSHOT\n' > "$MEDIADE"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "W LSPosed-to-Zygisk migration exits 0"; else fail "W rc=$INSTALL_RC"; tail -n 50 "$TMP/install.out"; fi
-EXPECTED_W="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 07-zygisk_fusehide.zip 10-tee_auto_toolbox.zip "
+EXPECTED_W="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip "
 if [ "$(ksud_sequence)" = "$EXPECTED_W" ]; then pass "W LSPosed-only install gets Zygisk FuseHide in update mode"; else fail "W order: $(ksud_sequence)"; fi
 expect_grep "W output detects LSPosed FuseHide" "$TMP/install.out" '检测到 LSPosed 版 FuseHide'
 expect_file "W Zygisk FuseHide staged for install" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
@@ -905,6 +948,7 @@ expect_file "W update_only marker still present for PIF skip" "$OKH_ADB_DIR/onek
 echo "== Scenario X: LSPosed FuseHide + auto-disabled Zygisk FuseHide -> overwrite, re-enable Zygisk, clear arbitration flags =="
 reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
 install_baseline_active
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 add_active_module zygisk_fusehide "Zygisk - FuseHide"
 : > "$OKH_ADB_DIR/modules/zygisk_fusehide/disable"
 : > "$OKH_ADB_DIR/modules/zygisk_fusehide/lsp_scope_enabled"
@@ -922,6 +966,89 @@ expect_file "X LSPosed module disabled in database mock" "$MOCK_LSP_DISABLED_FIL
 expect_grep "X selection reports LSPosed disabled" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_LSP_DISABLED=1$'
 expect_grep "X selection reports FuseHide reconfigured" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_RECONFIGURED=1$'
 if cmp -s "$STAGE/assets/fusehide_hide_config_snapshot.xml" "$MEDIADE"; then pass "X FuseHide snapshot rewritten during dual-backend migration"; else fail "X FuseHide snapshot not rewritten"; fi
+
+echo "== Scenario Y: Printx alone triggers update mode; low kernel removes HMA UID Fake; legacy teesim cleanup =="
+reset_fixture samsung samsung 12 '5.9.99-custom'
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
+add_active_module hma-uidfake "HMA UID Fake"
+add_active_module teesim "TEESimulator"
+add_active_module fuckgetpriority "Kill UID Seccomp"
+mkdir -p "$OKH_ADB_DIR/teesim/subdir"
+printf 'legacy-teesim-data\n' > "$OKH_ADB_DIR/teesim/subdir/state.txt"
+mkdir -p "$OKH_ADB_DIR/fuckgetpriority/subdir"
+printf 'legacy-uid-seccomp-data\n' > "$OKH_ADB_DIR/fuckgetpriority/subdir/state.txt"
+mkdir -p "$OKH_ADB_DIR/modules_update/teesim"
+printf 'staged-teesim\n' > "$OKH_ADB_DIR/modules_update/teesim/staged.txt"
+mkdir -p "$OKH_ADB_DIR/modules_update/fuckgetpriority"
+printf 'staged-uid-seccomp\n' > "$OKH_ADB_DIR/modules_update/fuckgetpriority/staged.txt"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "Y low-kernel Printx-only update and teesim cleanup exits 0"; else fail "Y rc=$INSTALL_RC"; tail -n 50 "$TMP/install.out"; fi
+if [ "$(ksud_sequence)" = "06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "Y Printx_Rubbish alone marks update mode and does not install missing baseline modules"; else fail "Y order: $(ksud_sequence)"; fi
+expect_grep "Y selection update mode triggered by Printx alone" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^INSTALL_MODE=update$'
+expect_file "Y update_only marker from Printx-only setup" "$OKH_ADB_DIR/onekeyhidden/update_only"
+expect_grep "Y legacy teesim data directory removed" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^LEGACY_TEESIM_DATA_REMOVED=1$'
+expect_grep "Y JingMatrix teesim module marked for removal" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^LEGACY_TEESIM_MODULE_MARKED=1$'
+expect_no_file "Y /data/adb/teesim deleted recursively" "$OKH_ADB_DIR/teesim"
+expect_file "Y active teesim module has remove marker" "$OKH_ADB_DIR/modules/teesim/remove"
+expect_file "Y staged teesim update dir also marked remove" "$OKH_ADB_DIR/modules_update/teesim/remove"
+expect_grep "Y Kill UID Seccomp data directory removed" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^LEGACY_UID_SECCOMP_DATA_REMOVED=1$'
+expect_grep "Y Kill UID Seccomp module marked for removal" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^LEGACY_UID_SECCOMP_MODULE_MARKED=1$'
+expect_no_file "Y /data/adb/fuckgetpriority deleted recursively" "$OKH_ADB_DIR/fuckgetpriority"
+expect_file "Y active Kill UID Seccomp module has remove marker" "$OKH_ADB_DIR/modules/fuckgetpriority/remove"
+expect_file "Y staged Kill UID Seccomp update dir also marked remove" "$OKH_ADB_DIR/modules_update/fuckgetpriority/remove"
+expect_grep "Y output reports Kill UID Seccomp cleanup" "$TMP/install.out" '检测到 Kill UID Seccomp（fuckgetpriority），已标记卸载'
+expect_grep "Y low kernel HMA UID Fake fixture flagged" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^LOW_KERNEL_NO_HMA_UIDFAKE=1$'
+expect_grep "Y HMA UID Fake update disabled" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_HMAUID=0$'
+expect_file "Y existing HMA UID Fake marked remove in update mode" "$OKH_ADB_DIR/modules/hma-uidfake/remove"
+expect_no_file "Y HMA UID Fake not staged for update" "$OKH_ADB_DIR/modules_update/hma-uidfake"
+expect_grep "Y final line carries requested low-KMI warning" "$TMP/install.out" '当前内核KMI过低，无法使用HMA FakeUID 已跳过安装 请自行寻找同类模块代替'
+expect_grep "Y output reports legacy teesim cleanup" "$TMP/install.out" '检测到 JingMatrix TEESimulator（teesim），已标记卸载'
+
+echo "== Scenario Z: fake-relock with mistakenly installed skipped modules -> volume-up confirms removal =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef' Qualcomm kalama kalama locked locked
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
+add_active_module playintegrityfix "Play Integrity Fix [INJECT]"
+add_active_module tricky_store "TEESimulator-RS_MapleSU"
+add_active_module pathmask "PathMask 路径遮罩"
+add_active_module TEE_Auto-ToolBox "TEE Auto ToolBox"
+mkdir -p "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
+: > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign"
+export OKH_GUARD_REMOVE_TEST_KEY=up
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "Z guard cleanup confirmation path exits 0"; else fail "Z rc=$INSTALL_RC"; tail -n 50 "$TMP/install.out"; fi
+if [ "$(ksud_sequence)" = "06-printx_rubbish.zip " ]; then pass "Z guard still skips forbidden modules and only updates Printx"; else fail "Z order: $(ksud_sequence)"; fi
+expect_grep "Z output asks whether to clear mistakenly installed guard-unneeded modules" "$TMP/install.out" '检测到您错误的安装到了伪回锁不需要的模块，是否清除？'
+expect_grep "Z output shows volume-up yes and volume-down no" "$TMP/install.out" '音量加 = 是（标记卸载这些模块）'
+expect_grep "Z selection records installed guard-unneeded modules" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^GUARD_UNNEEDED_MODULES=.*playintegrityfix.*tricky_store.*pathmask.*TEE_Auto-ToolBox'
+expect_grep "Z selection records user confirmed removal" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^GUARD_UNNEEDED_REMOVE=1$'
+expect_file "Z PIF marked remove after confirmation" "$OKH_ADB_DIR/modules/playintegrityfix/remove"
+expect_file "Z TEESimulator-RS marked remove after confirmation" "$OKH_ADB_DIR/modules/tricky_store/remove"
+expect_file "Z PathMask marked remove after confirmation" "$OKH_ADB_DIR/modules/pathmask/remove"
+expect_file "Z TEE_Auto-ToolBox marked remove after confirmation" "$OKH_ADB_DIR/modules/TEE_Auto-ToolBox/remove"
+expect_no_file "Z guard still does not stage a PIF update" "$OKH_ADB_DIR/modules_update/playintegrityfix"
+expect_no_file "Z guard still does not stage a TEESimulator update" "$OKH_ADB_DIR/modules_update/tricky_store"
+expect_no_file "Z guard still does not stage a PathMask update" "$OKH_ADB_DIR/modules_update/pathmask"
+expect_no_file "Z guard still does not stage a TEE Auto update" "$OKH_ADB_DIR/modules_update/TEE_Auto-ToolBox"
+
+echo "== Scenario AA: update mode + no FuseHide -> volume-up confirms fresh Zygisk FuseHide install =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
+export OKH_FUSEHIDE_INSTALL_TEST_KEY=up
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "AA manual FuseHide install in update mode exits 0"; else fail "AA rc=$INSTALL_RC"; tail -n 50 "$TMP/install.out"; fi
+if [ "$(ksud_sequence)" = "07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "AA confirmed FuseHide install is added to update sequence with Printx and ToolBox"; else fail "AA order: $(ksud_sequence)"; fi
+expect_grep "AA output asks the requested no-FuseHide question" "$TMP/install.out" '^未检测到零宽修复 是否安装$'
+expect_grep "AA output shows volume-up install and volume-down skip" "$TMP/install.out" '音量加 = 安装'
+expect_grep "AA selection records FuseHide manual install request" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_INSTALL_REQUESTED=1$'
+expect_grep "AA selection records FuseHide update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_FUSEHIDE=1$'
+expect_grep "AA selection no LSPosed FuseHide" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_LSP_DETECTED=0$'
+expect_grep "AA selection FuseHide configured" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_RECONFIGURED=1$'
+expect_file "AA Zygisk FuseHide staged in update mode" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
+expect_file "AA FuseHide snapshot initialized during manual install" "$MEDIADE"
+expect_file "AA FuseHide app prefs initialized during manual install" "$APPPREFS"
+expect_file "AA FuseHide configured marker written" "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
+expect_no_file "AA no pending FuseHide reconfigure marker" "$OKH_ADB_DIR/onekeyhidden/fusehide_reconfigure"
+expect_file "AA update_only retained (PIF autopif still skipped)" "$OKH_ADB_DIR/onekeyhidden/update_only"
 
 printf '\nPASS=%s FAIL=%s\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

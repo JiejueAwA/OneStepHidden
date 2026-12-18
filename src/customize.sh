@@ -31,12 +31,15 @@ if okh_lsposed_fusehide_enabled; then
 fi
 FUSEHIDE_LSP_DISABLED=0
 FUSEHIDE_RECONFIGURED=0
+FUSEHIDE_INSTALL_REQUESTED=0
+GUARD_UNNEEDED_MODULES=""
+GUARD_UNNEEDED_REMOVE=0
 
 # Update mode is decided from the modules that were active before this install
-# started. Keeping the three baseline modules is the marker of an existing
-# installation; a previous OneStepHidden state marker is not required.
+# started. An installed Printx_Rubbish is now the sole marker of an existing
+# OneStepHidden setup; a previous state marker is not required.
 UPDATE_MODE=0
-if okh_module_installed zygisksu && okh_module_installed hma_oss_zygisk && okh_module_installed hma-uidfake; then
+if okh_module_installed Printx_Rubbish; then
     UPDATE_MODE=1
 fi
 
@@ -67,6 +70,11 @@ okh_emit "=================================================="
 okh_emit "! 不可贩卖：仅作者可以商用，其他人不可商业使用或贩卖。"
 okh_emit "! 本人名号仅限：解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺；如非以上名号均非本人。"
 okh_log "不可贩卖：仅作者可以商用，其他人不可商业使用或贩卖。本人名号仅限解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺；如非以上名号均非本人。"
+case "${OKH_COPYRIGHT_DELAY:-2}" in
+    ''|*[!0-9]*) _okh_copyright_delay=2 ;;
+    *) _okh_copyright_delay=$OKH_COPYRIGHT_DELAY ;;
+esac
+sleep "$_okh_copyright_delay"
 
 # ---------------------------------------------------------------------------
 # Preflight: check the environment and select every payload before changing
@@ -122,6 +130,12 @@ okh_emit "- ksud: $KSUD"
 _okh_uname=$(uname -r | tr -d '\r')
 _okh_kernel_mm=$(okh_kernel_major_minor "$_okh_uname")
 [ -n "$_okh_kernel_mm" ] || okh_fatal "无法解析内核版本: $_okh_uname"
+LOW_KERNEL_NO_HMA_UIDFAKE=0
+_okh_kern_major=${_okh_kernel_mm%% *}
+_okh_kern_minor=${_okh_kernel_mm#* }
+if [ "$_okh_kern_major" -lt 5 ] || { [ "$_okh_kern_major" -eq 5 ] && [ "$_okh_kern_minor" -lt 10 ]; }; then
+    LOW_KERNEL_NO_HMA_UIDFAKE=1
+fi
 
 _okh_manuf=$(okh_getprop ro.product.manufacturer)
 _okh_brand=$(okh_getprop ro.product.brand)
@@ -151,11 +165,45 @@ if [ "$SKIP_ATTESTATION" = "1" ]; then
     TEESIM_GATE=0
     PATHMASK_GATE=0
     SOTER_ENABLED=0
+    okh_guard_tee_auto_keybox
 else
     PIF_GATE=1
     TEESIM_GATE=1
     PATHMASK_GATE=$VENDOR_ELIGIBLE
     SOTER_ENABLED=$VENDOR_ELIGIBLE
+    okh_restore_tee_auto_keybox
+fi
+
+if [ "$SKIP_ATTESTATION" = "1" ]; then
+    for _okh_guard_id in playintegrityfix tricky_store pathmask TEE_Auto-ToolBox; do
+        if okh_module_installed "$_okh_guard_id"; then
+            GUARD_UNNEEDED_MODULES="${GUARD_UNNEEDED_MODULES:+$GUARD_UNNEEDED_MODULES }$_okh_guard_id"
+        fi
+    done
+    if [ -n "$GUARD_UNNEEDED_MODULES" ]; then
+        okh_emit ""
+        okh_emit "检测到您错误的安装到了伪回锁不需要的模块，是否清除？"
+        okh_emit "  已安装：$GUARD_UNNEEDED_MODULES"
+        okh_emit "  音量加 = 是（标记卸载这些模块）"
+        okh_emit "  音量减 = 否（保留现有模块）"
+        if [ -n "${OKH_GUARD_REMOVE_TEST_KEY:-}" ]; then
+            _okh_guard_pick=$OKH_GUARD_REMOVE_TEST_KEY
+        else
+            _okh_guard_pick=$(okh_volume_key_choice "${OKH_VOLUME_TIMEOUT:-30}")
+        fi
+        case "$_okh_guard_pick" in
+            up)
+                GUARD_UNNEEDED_REMOVE=1
+                okh_emit "- 音量键选择：是（将标记卸载上述模块）"
+                ;;
+            down)
+                okh_emit "- 音量键选择：否（保留上述模块）"
+                ;;
+            *)
+                okh_emit "- 未收到有效音量键选择，按否保留上述模块"
+                ;;
+        esac
+    fi
 fi
 
 # Action flags. In update mode a module normally needs to be already installed
@@ -175,25 +223,52 @@ if [ "$UPDATE_MODE" = "1" ]; then
     PATHMASK_REQUIRED=0
     if okh_module_installed zygisksu && [ -f "$OKH_HOME/payload/01-zygisksu.zip" ]; then UPDATE_ZYGISKSU=1; fi
     if okh_module_installed hma_oss_zygisk && [ -f "$OKH_HOME/payload/02-hma_oss_zygisk.zip" ]; then UPDATE_HMAOSS=1; fi
-    if okh_module_installed hma-uidfake && [ -f "$OKH_HOME/payload/03-hma_uidfake.zip" ]; then UPDATE_HMAUID=1; fi
+    if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "0" ] && okh_module_installed hma-uidfake && [ -f "$OKH_HOME/payload/03-hma_uidfake.zip" ]; then UPDATE_HMAUID=1; fi
     if okh_module_installed Printx_Rubbish && [ -f "$OKH_HOME/payload/06-printx_rubbish.zip" ]; then UPDATE_PRINTX=1; fi
     if [ "$FUSEHIDE_LSP_DETECTED" = "1" ] || { okh_module_installed "$OKH_FUSEHIDE_MODULE_ID" && [ -f "$OKH_HOME/payload/07-zygisk_fusehide.zip" ]; }; then
         UPDATE_FUSEHIDE=1
+    else
+        okh_emit ""
+        okh_emit "未检测到零宽修复 是否安装"
+        okh_emit "  音量加 = 安装"
+        okh_emit "  音量减 = 跳过"
+        if [ -n "${OKH_FUSEHIDE_INSTALL_TEST_KEY:-}" ]; then
+            _okh_fusehide_pick=$OKH_FUSEHIDE_INSTALL_TEST_KEY
+        else
+            _okh_fusehide_pick=$(okh_volume_key_choice "${OKH_VOLUME_TIMEOUT:-30}")
+        fi
+        case "$_okh_fusehide_pick" in
+            up)
+                if [ -f "$OKH_HOME/payload/07-zygisk_fusehide.zip" ]; then
+                    UPDATE_FUSEHIDE=1
+                    FUSEHIDE_INSTALL_REQUESTED=1
+                    okh_emit "- 音量键选择：安装 FuseHide"
+                else
+                    okh_emit "! 缺少 FuseHide 载荷，无法安装；已跳过"
+                fi
+                ;;
+            down)
+                okh_emit "- 音量键选择：跳过 FuseHide"
+                ;;
+            *)
+                okh_emit "- 未收到有效音量键选择，按跳过 FuseHide 处理"
+                ;;
+        esac
     fi
-    # TEE_Auto-ToolBox is explicitly requested for this release; like Printx it
-    # is installed in update mode too, so older OneStepHidden environments get
-    # the new toolbox instead of being permanently unable to receive new modules.
-    UPDATE_TOOLBOX=1
+    # TEE_Auto-ToolBox is installed/updated like Printx, except when the
+    # fake-relock guard is active: its optional auto-keybox feature must not
+    # run or be updated on a relocked device.
+    if [ "$SKIP_ATTESTATION" = "0" ]; then UPDATE_TOOLBOX=1; fi
     if [ "$PIF_GATE" = "1" ] && okh_module_installed playintegrityfix && [ -f "$OKH_HOME/payload/04-playintegrityfix.zip" ]; then PIF_REQUIRED=1; fi
     if [ "$TEESIM_GATE" = "1" ] && okh_module_installed tricky_store && [ -f "$OKH_HOME/payload/05-tricky_store.zip" ]; then TEESIM_REQUIRED=1; fi
     if [ "$PATHMASK_GATE" = "1" ] && okh_module_installed pathmask; then PATHMASK_REQUIRED=1; fi
 else
     UPDATE_ZYGISKSU=1
     UPDATE_HMAOSS=1
-    UPDATE_HMAUID=1
+    if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "0" ]; then UPDATE_HMAUID=1; fi
     UPDATE_FUSEHIDE=1
     UPDATE_PRINTX=1
-    UPDATE_TOOLBOX=1
+    if [ "$SKIP_ATTESTATION" = "0" ]; then UPDATE_TOOLBOX=1; fi
     PIF_REQUIRED=$PIF_GATE
     TEESIM_REQUIRED=$TEESIM_GATE
     PATHMASK_REQUIRED=$PATHMASK_GATE
@@ -267,7 +342,7 @@ fi
 
 okh_emit ""
 if [ "$UPDATE_MODE" = "1" ]; then
-    okh_emit "- 模式: 更新模式（zygisksu + hma_oss_zygisk + hma-uidfake 均已安装）"
+    okh_emit "- 模式: 更新模式（检测到 Printx_Rubbish 已安装）"
     okh_emit "- 策略: 只更新当前已安装且新包包含的模块；不新增缺失模块；除已说明的明确例外外不改写配置"
 else
     okh_emit "- 模式: 全新安装/补装"
@@ -317,14 +392,18 @@ fi
     printf 'BL_STATE=%s\n' "$BL_STATE"
     printf 'BL_HIDING_MODULE=%s\n' "$BL_HIDING_MODULE"
     printf 'SKIP_ATTESTATION=%s\n' "$SKIP_ATTESTATION"
+    printf 'GUARD_UNNEEDED_MODULES=%s\n' "${GUARD_UNNEEDED_MODULES:-none}"
+    printf 'GUARD_UNNEEDED_REMOVE=%s\n' "$GUARD_UNNEEDED_REMOVE"
     printf 'PIF_GATE=%s\n' "$PIF_GATE"
     printf 'TEESIM_GATE=%s\n' "$TEESIM_GATE"
     printf 'PATHMASK_GATE=%s\n' "$PATHMASK_GATE"
     printf 'UPDATE_ZYGISKSU=%s\n' "$UPDATE_ZYGISKSU"
     printf 'UPDATE_HMAOSS=%s\n' "$UPDATE_HMAOSS"
     printf 'UPDATE_HMAUID=%s\n' "$UPDATE_HMAUID"
+    printf 'LOW_KERNEL_NO_HMA_UIDFAKE=%s\n' "$LOW_KERNEL_NO_HMA_UIDFAKE"
     printf 'UPDATE_FUSEHIDE=%s\n' "$UPDATE_FUSEHIDE"
     printf 'FUSEHIDE_LSP_DETECTED=%s\n' "$FUSEHIDE_LSP_DETECTED"
+    printf 'FUSEHIDE_INSTALL_REQUESTED=%s\n' "$FUSEHIDE_INSTALL_REQUESTED"
     printf 'UPDATE_PRINTX=%s\n' "$UPDATE_PRINTX"
     printf 'UPDATE_TOOLBOX=%s\n' "$UPDATE_TOOLBOX"
     printf 'TEE_TOOLBOX_CONFIG_WRITES=0\n'
@@ -352,18 +431,116 @@ else
 fi
 
 if [ "$UPDATE_MODE" = "1" ]; then
-    printf 'mode=update\nreason=three-baseline-modules-already-installed\n' > "$OKH_STATE_DIR/update_only"
+    printf 'mode=update\nreason=printx-rubbish-installed\n' > "$OKH_STATE_DIR/update_only"
     OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_HMAUID + UPDATE_FUSEHIDE + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_TOOLBOX + UPDATE_MOUNT))
 else
     rm -f "$OKH_STATE_DIR/update_only" 2>/dev/null
-    # Fresh mode: ZN + two HMA modules + FuseHide + Printx + TEE_Auto-ToolBox
-    # + mount (7), plus PIF, TEESimulator and PathMask when their gates allow.
-    OKH_TOTAL_STEPS=$((7 + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
+    # Fresh mode: ZN + HMA-OSS Zygisk + FuseHide + Printx + mount (5), plus
+    # HMA UID Fake (not on kernel <5.10), TEE_Auto-ToolBox (not under BL guard),
+    # PIF, TEESimulator and PathMask when their gates allow.
+    OKH_TOTAL_STEPS=$((5 + UPDATE_HMAUID + UPDATE_TOOLBOX + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
 fi
 
-if [ "$UPDATE_MODE" = "1" ] && [ "$FUSEHIDE_LSP_DETECTED" != "1" ]; then
+if [ "$UPDATE_MODE" = "1" ] && [ "$FUSEHIDE_LSP_DETECTED" != "1" ] && [ "$FUSEHIDE_INSTALL_REQUESTED" != "1" ]; then
     rm -f "$OKH_STATE_DIR/fusehide_reconfigure" 2>/dev/null
 fi
+
+# If the user answered "yes" to the fake-relock cleanup prompt, mark exactly
+# those installed guard-unneeded modules for KernelSU removal. No config/keybox
+# files are deleted here; the marker is the KernelSU uninstall mechanism.
+if [ "$GUARD_UNNEEDED_REMOVE" = "1" ]; then
+    for _okh_guard_id in $GUARD_UNNEEDED_MODULES; do
+        if [ -d "$OKH_MODULES_DIR/$_okh_guard_id" ]; then
+            if : > "$OKH_MODULES_DIR/$_okh_guard_id/remove" 2>/dev/null; then
+                okh_emit "- 已按要求标记卸载伪回锁不需要的模块：$_okh_guard_id"
+                okh_log "user requested removal of guard-unneeded module: $_okh_guard_id"
+            else
+                okh_emit "! 无法为 $_okh_guard_id 写入 remove 卸载标记"
+                okh_log "failed to write remove marker for guard-unneeded module: $_okh_guard_id"
+            fi
+        fi
+    done
+fi
+
+# Kernel below 5.10 (5.10 itself is still supported): HMA UID Fake is not
+# installed or updated, and an existing copy is marked for KernelSU removal.
+if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "1" ]; then
+    if [ -d "$OKH_MODULES_DIR/hma-uidfake" ]; then
+        if [ ! -e "$OKH_MODULES_DIR/hma-uidfake/remove" ]; then
+            if : > "$OKH_MODULES_DIR/hma-uidfake/remove" 2>/dev/null; then
+                okh_emit "- 内核低于 5.10：检测到已安装 HMA UID Fake，已写入卸载标记"
+                okh_log "low kernel: marked existing hma-uidfake for removal"
+            else
+                okh_emit "! 内核低于 5.10：无法为现有 HMA UID Fake 写入卸载标记"
+                okh_log "low kernel: failed to mark hma-uidfake for removal"
+            fi
+        fi
+    fi
+    okh_emit "- 内核低于 5.10：跳过安装/更新 HMA UID Fake"
+    okh_log "low kernel: skip HMA UID Fake install/update"
+fi
+
+# JingMatrix TEESimulator (module id teesim) conflicts with the bundled
+# TEESimulator-RS. Remove its legacy data directory directly, then mark the
+# installed teesim module for KernelSU removal. Other TEE data is untouched.
+_okh_legacy_teesim_data=0
+_okh_legacy_teesim_module=0
+_okh_legacy_uidseccomp_data=0
+_okh_legacy_uidseccomp_module=0
+if [ -e "$OKH_ADB_DIR/teesim" ]; then
+    if rm -rf -- "$OKH_ADB_DIR/teesim" 2>/dev/null && [ ! -e "$OKH_ADB_DIR/teesim" ]; then
+        _okh_legacy_teesim_data=1
+        okh_emit "- 检测到旧 /data/adb/teesim，已直接删除"
+        okh_log "removed legacy /data/adb/teesim directory"
+    else
+        okh_emit "! 检测到 /data/adb/teesim，但删除失败"
+        okh_log "failed to remove legacy /data/adb/teesim directory"
+    fi
+fi
+if [ -e "$OKH_ADB_DIR/fuckgetpriority" ]; then
+    if rm -rf -- "$OKH_ADB_DIR/fuckgetpriority" 2>/dev/null && [ ! -e "$OKH_ADB_DIR/fuckgetpriority" ]; then
+        _okh_legacy_uidseccomp_data=1
+        okh_emit "- 检测到 Kill UID Seccomp 数据目录 /data/adb/fuckgetpriority，已直接删除"
+        okh_log "removed Kill UID Seccomp data directory /data/adb/fuckgetpriority"
+    else
+        okh_emit "! 检测到 /data/adb/fuckgetpriority，但删除失败"
+        okh_log "failed to remove Kill UID Seccomp data directory /data/adb/fuckgetpriority"
+    fi
+fi
+for _okh_dir in "$OKH_MODULES_DIR"/*; do
+    [ -d "$_okh_dir" ] || continue
+    [ -r "$_okh_dir/module.prop" ] || continue
+    _okh_legacy_id=$(sed -n 's/^id=//p' "$_okh_dir/module.prop" 2>/dev/null | head -n 1 | tr -d '\r')
+    if [ "$_okh_legacy_id" = "teesim" ]; then
+        if : > "$_okh_dir/remove" 2>/dev/null; then
+            _okh_legacy_teesim_module=1
+            okh_emit "- 检测到 JingMatrix TEESimulator（teesim），已标记卸载"
+            okh_log "marked JingMatrix teesim module for removal: ${_okh_dir##*/}"
+        else
+            okh_emit "! 检测到 JingMatrix TEESimulator（teesim），但无法写入 remove 标记"
+            okh_log "failed to mark JingMatrix teesim module for removal: ${_okh_dir##*/}"
+        fi
+    elif [ "$_okh_legacy_id" = "fuckgetpriority" ]; then
+        if : > "$_okh_dir/remove" 2>/dev/null; then
+            _okh_legacy_uidseccomp_module=1
+            okh_emit "- 检测到 Kill UID Seccomp（fuckgetpriority），已标记卸载"
+            okh_log "marked Kill UID Seccomp module for removal: ${_okh_dir##*/}"
+        else
+            okh_emit "! 检测到 Kill UID Seccomp（fuckgetpriority），但无法写入 remove 标记"
+            okh_log "failed to mark Kill UID Seccomp module for removal: ${_okh_dir##*/}"
+        fi
+    fi
+done
+if [ -d "$OKH_MODULES_UPDATE_DIR/teesim" ] && [ ! -e "$OKH_MODULES_UPDATE_DIR/teesim/remove" ]; then
+    : > "$OKH_MODULES_UPDATE_DIR/teesim/remove" 2>/dev/null || true
+fi
+if [ -d "$OKH_MODULES_UPDATE_DIR/fuckgetpriority" ] && [ ! -e "$OKH_MODULES_UPDATE_DIR/fuckgetpriority/remove" ]; then
+    : > "$OKH_MODULES_UPDATE_DIR/fuckgetpriority/remove" 2>/dev/null || true
+fi
+printf 'LEGACY_TEESIM_DATA_REMOVED=%s\n' "$_okh_legacy_teesim_data" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+printf 'LEGACY_TEESIM_MODULE_MARKED=%s\n' "$_okh_legacy_teesim_module" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+printf 'LEGACY_UID_SECCOMP_DATA_REMOVED=%s\n' "$_okh_legacy_uidseccomp_data" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+printf 'LEGACY_UID_SECCOMP_MODULE_MARKED=%s\n' "$_okh_legacy_uidseccomp_module" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
 
 # Before installing Zygisk Next, mark NyaZygisk / ReZygisk for KernelSU removal
 # and keep going. NyaZygisk shares id zygisksu with Zygisk Next; the following
@@ -442,11 +619,15 @@ else
     okh_emit "- 跳过更新 HMA-OSS Zygisk（当前未安装）"
 fi
 
-if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_HMAUID" = "1" ]; then
+if [ "$UPDATE_HMAUID" = "1" ]; then
     okh_begin_step "$_okh_action HMA 两件套：HMA UID Fake"
     okh_install_one hma-uidfake payload/03-hma_uidfake.zip "HMA UID Fake"
 else
-    okh_emit "- 跳过更新 HMA UID Fake（当前未安装）"
+    if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "1" ]; then
+        okh_emit "- 跳过${_okh_action} HMA UID Fake（内核低于 5.10）"
+    else
+        okh_emit "- 跳过更新 HMA UID Fake（当前未安装）"
+    fi
 fi
 
 if [ "$PIF_REQUIRED" = "1" ]; then
@@ -490,6 +671,8 @@ if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_FUSEHIDE" = "1" ]; then
             okh_emit "- 检测到 LSPosed 版 FuseHide：覆盖安装 Zygisk 版，随后关闭 LSPosed 模块并重新配置"
             okh_log "FuseHide LSPosed backend detected in update mode; migrating to Zygisk"
             okh_begin_step "迁移 FuseHide：安装 Zygisk 版"
+        elif [ "$FUSEHIDE_INSTALL_REQUESTED" = "1" ]; then
+            okh_begin_step "安装 FuseHide（更新模式手动确认）"
         else
             okh_begin_step "更新 Zygisk - FuseHide"
         fi
@@ -523,7 +706,7 @@ if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_FUSEHIDE" = "1" ]; then
         okh_emit "- 已移除 FuseHide 的 LSP 仲裁/自禁用标记，启用 Zygisk 后端"
     fi
 else
-    okh_emit "- 跳过更新 FuseHide（未检测到 Zygisk 版或启用的 LSPosed 版）"
+    okh_emit "- 跳过 FuseHide（未检测到 Zygisk 版或启用的 LSPosed 版，且未确认安装）"
 fi
 
 if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_PRINTX" = "1" ]; then
@@ -534,15 +717,17 @@ else
 fi
 
 # TEE_Auto-ToolBox is installed as the user's exploration toolbox. OneStepHidden
-# only installs/updates its module package; it never writes its configuration
+# only installs/updates its module package; apart from the fake-relock guard
+# moving its auto-keybox state files aside, it never writes its configuration
 # files or calls its tooling. Its own installer initializes its private defaults.
-if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_TOOLBOX" = "1" ]; then
+if [ "$UPDATE_TOOLBOX" = "1" ]; then
     okh_begin_step "$_okh_action TEE_Auto-ToolBox"
     okh_install_one TEE_Auto-ToolBox payload/10-tee_auto_toolbox.zip "TEE_Auto-ToolBox"
     okh_emit "- TEE_Auto-ToolBox: 只${_okh_action}模块包，不写入其任何配置，由用户自行探索"
     okh_log "TEE_Auto-ToolBox installed/updated without OneStepHidden configuration writes"
 else
-    okh_emit "- 跳过更新 TEE_Auto-ToolBox（当前未安装；更新模式不新增）"
+    okh_emit "- 跳过${_okh_action} TEE_Auto-ToolBox（BL 回锁保护：不安装/更新，也不运行其自动 keybox）"
+    okh_log "skipped TEE_Auto-ToolBox and its auto keybox due to BL relock guard"
 fi
 
 if [ "$UPDATE_MOUNT" = "1" ]; then
@@ -568,23 +753,28 @@ if [ "$TEESIM_REQUIRED" = "1" ]; then
     printf 'TEESIM_KEYBOX_AUTOUPDATE=disabled\n' >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
 fi
 
-# LSPosed FuseHide → Zygisk FuseHide migration must rewrite the FuseHide
-# snapshot even though this is update mode. If the immediate write has no usable
-# MediaProvider target, leave a marker so post-fs-data retries before boot.
-if [ "$UPDATE_MODE" = "1" ] && [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
+# LSPosed FuseHide → Zygisk FuseHide migration, or a user-confirmed fresh
+# FuseHide install in update mode, must write the FuseHide snapshot even though
+# this is update mode. If the immediate write has no usable MediaProvider
+# target, leave a marker so post-fs-data retries before boot.
+if [ "$UPDATE_MODE" = "1" ] && { [ "$FUSEHIDE_LSP_DETECTED" = "1" ] || [ "$FUSEHIDE_INSTALL_REQUESTED" = "1" ]; }; then
     okh_emit ""
-    okh_emit "== FuseHide 重新配置（LSPosed → Zygisk 迁移） =="
+    if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
+        okh_emit "== FuseHide 重新配置（LSPosed → Zygisk 迁移） =="
+    else
+        okh_emit "== FuseHide 初始配置（更新模式手动确认安装） =="
+    fi
     if okh_configure_fusehide; then
         FUSEHIDE_RECONFIGURED=1
         printf 'configured=%s\n' "$(okh_now)" > "$OKH_STATE_DIR/fusehide_configured"
         rm -f "$OKH_STATE_DIR/fusehide_reconfigure" 2>/dev/null
         okh_emit "- FuseHide 快照与配置已重新写入"
-        okh_log "FuseHide configuration rewritten after LSPosed-to-Zygisk migration"
+        okh_log "FuseHide configuration rewritten (LSPosed migration or manual update-mode install)"
     else
         FUSEHIDE_RECONFIGURED=0
         printf 'pending=%s\n' "$(okh_now)" > "$OKH_STATE_DIR/fusehide_reconfigure"
         okh_emit "! 安装阶段无法写入 FuseHide 快照；已标记首次开机 post-fs-data 再重试"
-        okh_log "FuseHide migration reconfigure pending; post-fs-data will retry"
+        okh_log "FuseHide update-mode reconfigure pending; post-fs-data will retry"
     fi
 fi
 printf 'FUSEHIDE_LSP_DISABLED=%s\n' "$FUSEHIDE_LSP_DISABLED" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
@@ -595,12 +785,12 @@ printf 'FUSEHIDE_RECONFIGURED=%s\n' "$FUSEHIDE_RECONFIGURED" >> "$OKH_STATE_DIR/
 # ---------------------------------------------------------------------------
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit ""
-    okh_emit "== 更新模式：只替换模块包（LSPosed→Zygisk 的 FuseHide 迁移除外） =="
-    okh_emit "- 保留现有 Zygisk Next、TEESimulator、PIF、FuseHide 配置与原状态"
+    okh_emit "== 更新模式：只替换模块包（LSPosed→Zygisk 的 FuseHide 迁移/手动安装除外） =="
+    okh_emit "- 保留现有 Zygisk Next、TEESimulator、PIF 配置与原状态"
     okh_emit "- keybox_update.conf 的 enabled 已强制设为 0；不写入 keybox、不重设 Soter、不改 pif.prop"
-    if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
-        okh_emit "- 已因 LSPosed→Zygisk 迁移重新写入 FuseHide 快照；普通 Zygisk FuseHide 更新不改写快照"
-        okh_emit "- 不启动 PIF autopif；FuseHide 已在迁移时重新配置"
+    if [ "$FUSEHIDE_LSP_DETECTED" = "1" ] || [ "$FUSEHIDE_INSTALL_REQUESTED" = "1" ]; then
+        okh_emit "- 已重新写入 FuseHide 快照（迁移或更新模式手动安装）；普通 Zygisk FuseHide 更新不改写快照"
+        okh_emit "- 不启动 PIF autopif；FuseHide 已在本次安装时配置"
     else
         okh_emit "- 普通更新不重写 FuseHide 快照"
         okh_emit "- 不启动 PIF autopif，也不重新写入 FuseHide 首启配置"
@@ -709,23 +899,26 @@ okh_emit ""
 okh_emit "=================================================="
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit " 模块更新完成，请重启设备。"
-    okh_emit " 本次只更新原来已安装且新包包含的模块；不新增模块。"
-    okh_emit " 除 TEESimulator 安全项、LSP→Zygisk 的 FuseHide 迁移和用户选择的 MT 配置外，不重写其他配置。"
+    okh_emit " 本次只更新已安装模块；仅在更新模式手动确认时新装 FuseHide。"
+    okh_emit " 除 TEESimulator 安全项、FuseHide 迁移/手动安装和用户选择的 MT 配置外，不重写其他配置。"
     if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
         okh_emit " FuseHide 已覆盖安装 Zygisk 版并重新配置；请在重启后确认 LSPosed 中已关闭 FuseHide。"
+    elif [ "$FUSEHIDE_INSTALL_REQUESTED" = "1" ]; then
+        okh_emit " FuseHide 已按音量键确认安装 Zygisk 版并完成初始配置。"
     elif [ "$UPDATE_FUSEHIDE" = "1" ]; then
         okh_emit " Zygisk FuseHide 已正常更新模块包，现有隐藏配置保留。"
     else
-        okh_emit " 未检测到 FuseHide 的 Zygisk 版或启用的 LSPosed 版，更新模式未新增它。"
+        okh_emit " 未检测到 FuseHide，且本次已按音量键选择跳过安装。"
     fi
     okh_emit " PIF autopif 不会重新执行。"
     if [ "$SKIP_ATTESTATION" = "1" ]; then
         okh_emit " ! BL 回锁保护：即使已安装，也未更新 TEESimulator、PIF、PathMask"
+        okh_emit " ! TEE_Auto-ToolBox 本次未更新，其自动 keybox 状态已停用"
     fi
 else
     okh_emit " 安装和初始配置完成，请重启设备。"
     if [ "$SKIP_ATTESTATION" = "1" ]; then
-        okh_emit " ! BL 回锁保护：TEESimulator、PIF、PathMask 已全部跳过"
+        okh_emit " ! BL 回锁保护：TEESimulator、PIF、PathMask 已全部跳过；TEE_Auto-ToolBox 未安装，自动 keybox 已停用"
     fi
     okh_emit " 首次开机会自动："
     okh_emit "   1) post-fs-data 写入 FuseHide 注入快照"
@@ -737,3 +930,6 @@ else
 fi
 okh_emit " 日志目录：/data/adb/onekeyhidden/"
 okh_emit "=================================================="
+if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "1" ]; then
+    okh_emit "当前内核KMI过低，无法使用HMA FakeUID 已跳过安装 请自行寻找同类模块代替"
+fi

@@ -1,13 +1,19 @@
 # Changelog
 
-## v1.0.4 — 待发布（攒到下次 release）
+## v1.0.4 — 2026-12-19
 
 - 更新模式现在会识别 FuseHide 后端：
   - **已启用 LSPosed / libxposed 版 FuseHide**（通过 FuseHide 的 `lsp_scope_enabled` 标记，或 LSPosed 数据库 `/data/adb/lspd/config/modules_config.db` 的 `modules` / `modules_state` 中 FuseHide 处于启用且已给 MediaProvider 作用域）→ 覆盖安装内置 Zygisk 版 FuseHide；在 LSPosed 数据库中关闭 `io.github.xiaotong6666.fusehide`，清掉 `lsp_scope_enabled` 和自禁用 `disable` 标记让 Zygisk 后端重新启用，并重新写入 FuseHide 隐藏配置/快照。更新模式原先的 `update_only` 保留，PIF autopif 仍不重跑；若安装时无法写 FuseHide 快照，会写 `fusehide_reconfigure` 让 `post-fs-data.sh` 开机前重试。
   - **已安装 Zygisk 版 FuseHide**（`zygisk_fusehide`，且没有启用 LSPosed 版）→ 按正常更新规则更新模块包，保留现有隐藏配置，不再像 v1.0.3 那样排除。
-  - 两者都没有 → 更新模式仍不新增 FuseHide。
+  - **两者都没有** → 更新模式用音量键询问“未检测到零宽修复 是否安装”：音量加＝安装 Zygisk 版并立即配置，音量减＝跳过，超时或读不到按键＝跳过；`selection.env` 记录 `FUSEHIDE_INSTALL_REQUESTED`，只在用户选“是”时新装。
 - 全新安装 HMA-OSS 时，不阻止其自带管理器桌面应用安装：载荷和上游 `customize.d/35-install-manager-app.sh` 保持原样，仍会执行 `pm install --user ... manager.apk`；测试固定检查该步骤和 `manager.apk` 存在。
-- 本版本暂未发布、未打 tag，先攒着；下次 release 再确定日期并更新本节标题。
+- 伪回锁保护扩展到 **TEE_Auto-ToolBox 的自动 keybox**：BL 回锁保护命中时，全新安装/更新模式都不安装或更新 TEE_Auto-ToolBox；若它已安装，则把 `/data/adb/TEE_Auto-ToolBox/rkp/` 的 `auto_sign`、`auto_sign.pending`、`auto_sign_keybox.xml` 移到 `*.disabled-by-onekeyhidden`，阻止其 boot hook/cron 自动生成或安装 keybox。保护解除后再次运行会恢复这些状态文件（若用户已重新创建同名文件则不覆盖）。
+- 更新模式的判定缩短为：只要 `/data/adb/modules/Printx_Rubbish/` 已安装（`module.prop` 存在且未带 `remove`）就进入更新模式，不再要求 `zygisksu` + `hma_oss_zygisk` + `hma-uidfake` 三者同时存在。
+- 内核严格低于 5.10（不含 5.10）时：跳过安装/更新 `hma-uidfake`（HMA UID Fake），已安装则写入 `remove` 标记；结尾提示“当前内核KMI过低，无法使用HMA FakeUID 已跳过安装 请自行寻找同类模块代替”。HMA-OSS Zygisk 和其它模块保持原规则。
+- 清理旧模块：检测到 `/data/adb/teesim` 就 `rm -rf` 删除，并扫描模块 ID `teesim`（JingMatrix/TEESimulator）写入 `remove`；检测到 `/data/adb/fuckgetpriority` 就删除，并扫描模块 ID `fuckgetpriority`（Kill UID Seccomp）写入 `remove`。对应的 `modules_update/...` 目录也会补写 `remove` 标记；不触碰内置 `tricky_store` 或用户其它配置目录。
+- 若 BL 回锁保护命中且仍检测到已安装的 PIF、`tricky_store`、`pathmask` 或 `TEE_Auto-ToolBox`，会通过音量键询问是否清除：“检测到您错误的安装到了伪回锁不需要的模块，是否清除？”音量加＝是（为这些模块写入 `remove` 标记）、音量减＝否、超时按否；只标记卸载，不直接删除配置。
+- 修复 withMT 版 MT 管理器安装可靠性：音量键读取不再硬依赖 PATH 中的 `timeout` 命令，找不到时会改用 KernelSU/Magisk busybox 的 `timeout`（仍不支持则明确记录 `unavailable` 并按否处理）；MT 管理器 APK 改用 `pm install -r --user 0`，并把 `pm` 返回码与输出写入 `install.log`，方便定位安装失败原因。`selection.env` 的 `MT_MANAGER_CHOICE` / `MT_MANAGER_RESULT` 可判断是否因未按键、超时、下载、校验或 pm 安装失败。
+- 安装时版权/不可贩卖声明显示后会停留 **2 秒**再继续安装（默认 `OKH_COPYRIGHT_DELAY=2`，可在测试环境覆盖）。
 
 ## v1.0.3 — 2026-12-19
 

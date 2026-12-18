@@ -609,19 +609,47 @@ okh_detect_mt_manager() {
 
 # Print up / down / timeout / unavailable. Volume Up means yes, Volume Down no.
 # OKH_VOLUME_TEST_KEY is only a test seam (tests set down by default).
+okh_timeout_run() {
+    _okh_secs=$1
+    shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$_okh_secs" "$@"
+        return $?
+    fi
+    for _okh_bb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /system/bin/busybox; do
+        if [ -x "$_okh_bb" ] && "$_okh_bb" --list 2>/dev/null | grep -qx timeout; then
+            "$_okh_bb" timeout "$_okh_secs" "$@"
+            return $?
+        fi
+    done
+    for _okh_to in /data/adb/ksu/bin/timeout /data/adb/magisk/timeout /system/bin/timeout; do
+        if [ -x "$_okh_to" ]; then
+            "$_okh_to" "$_okh_secs" "$@"
+            return $?
+        fi
+    done
+    return 127
+}
+
 okh_volume_key_choice() {
     _okh_secs=${1:-30}
     if [ -n "${OKH_VOLUME_TEST_KEY:-}" ]; then
         printf '%s\n' "$OKH_VOLUME_TEST_KEY"
         return 0
     fi
-    if ! command -v getevent >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
+    if ! command -v getevent >/dev/null 2>&1; then
         printf 'unavailable\n'
         return 0
     fi
     _okh_deadline=$(( $(date +%s) + _okh_secs ))
     while [ "$(date +%s)" -lt "$_okh_deadline" ]; do
-        _okh_key=$(timeout 5 getevent -lc 1 2>/dev/null | tr '\n' ' ')
+        _okh_key=$(okh_timeout_run 5 getevent -lc 1 2>/dev/null)
+        _okh_timeout_rc=$?
+        if [ "$_okh_timeout_rc" -eq 127 ]; then
+            printf 'unavailable\n'
+            return 0
+        fi
+        _okh_key=$(printf '%s' "$_okh_key" | tr '\n' ' ')
         case "$_okh_key" in
             *KEY_VOLUMEUP*)
                 printf 'up\n'
@@ -871,18 +899,31 @@ okh_apply_mt_manager_choice() {
             return 0
         fi
 
-        if ! command -v pm >/dev/null 2>&1 || ! pm install -r "$_okh_apk" >/dev/null 2>&1; then
-            okh_emit "! MT 管理器安装失败，跳过 MT2 配置，继续完成 OneStepHidden 安装"
-            okh_log "MT manager pm install failed"
+        _okh_pm_bin=""
+        if command -v pm >/dev/null 2>&1; then
+            _okh_pm_bin=$(command -v pm)
+        elif [ -x /system/bin/pm ]; then
+            _okh_pm_bin=/system/bin/pm
+        fi
+        _okh_pm_out=""
+        _okh_pm_rc=127
+        if [ -n "$_okh_pm_bin" ]; then
+            _okh_pm_out=$("$_okh_pm_bin" install -r --user 0 "$_okh_apk" 2>&1)
+            _okh_pm_rc=$?
+        fi
+        if [ "$_okh_pm_rc" -ne 0 ]; then
+            okh_emit "! MT 管理器安装失败（pm 返回码 $_okh_pm_rc），跳过 MT2 配置，继续完成 OneStepHidden 安装"
+            okh_log "MT manager pm install failed rc=$_okh_pm_rc output=$(printf '%s' "$_okh_pm_out" | tr '\n' ' ' | cut -c1-400)"
             [ -n "$_okh_download" ] && rm -f "$_okh_download" 2>/dev/null
             MT_MANAGER_RESULT=install-failed
             return 0
         fi
+        okh_log "MT manager pm install command succeeded output=$(printf '%s' "$_okh_pm_out" | tr '\n' ' ' | cut -c1-300)"
         [ -n "$_okh_download" ] && rm -f "$_okh_download" 2>/dev/null
         _okh_pkg=$(okh_detect_mt_manager) || _okh_pkg=""
         if [ -z "$_okh_pkg" ]; then
             okh_emit "! pm install 返回成功但未检测到 MT 管理器包，跳过 MT2 配置"
-            okh_log "MT manager package missing after pm install"
+            okh_log "MT manager package missing after pm install output=$(printf '%s' "$_okh_pm_out" | tr '\n' ' ' | cut -c1-400)"
             MT_MANAGER_RESULT=install-not-detected
             return 0
         fi
@@ -905,5 +946,46 @@ okh_apply_mt_manager_choice() {
     okh_emit "- MT2 目录已设置：$_okh_path"
     okh_emit "- 请重新打开 MT 管理器查看新的默认文件目录（原目录旧文件不会自动搬移）"
     okh_log "MT2 path configured package=$_okh_pkg path=$_okh_path"
+    return 0
+}
+
+# TEE_Auto-ToolBox has its own optional auto-keybox feature. Its scripts check
+# these state files under /data/adb/TEE_Auto-ToolBox/rkp. When the fake-relock
+# guard is active, move them aside so that neither the boot hook nor the cron
+# task can provision/install another keybox; restore them only when no guard is
+# active and the user has not already re-created the live state file.
+okh_guard_tee_auto_keybox() {
+    _okh_rkp="$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
+    [ -d "$_okh_rkp" ] || return 0
+    _okh_changed=0
+    for _okh_name in auto_sign auto_sign.pending auto_sign_keybox.xml; do
+        if [ -e "$_okh_rkp/$_okh_name" ]; then
+            if mv -f "$_okh_rkp/$_okh_name" "$_okh_rkp/$_okh_name.disabled-by-onekeyhidden" 2>/dev/null; then
+                _okh_changed=$((_okh_changed + 1))
+            fi
+        fi
+    done
+    if [ "$_okh_changed" -gt 0 ]; then
+        okh_emit "- 伪回锁保护：已停用 TEE_Auto-ToolBox 的自动 keybox（$_okh_changed 个状态文件移到 *.disabled-by-onekeyhidden）"
+        okh_log "BL relock guard: disabled TEE_Auto-ToolBox auto keybox state files=$_okh_changed"
+    fi
+    return 0
+}
+
+okh_restore_tee_auto_keybox() {
+    _okh_rkp="$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
+    [ -d "$_okh_rkp" ] || return 0
+    _okh_changed=0
+    for _okh_name in auto_sign auto_sign.pending auto_sign_keybox.xml; do
+        if [ -e "$_okh_rkp/$_okh_name.disabled-by-onekeyhidden" ] && [ ! -e "$_okh_rkp/$_okh_name" ]; then
+            if mv -f "$_okh_rkp/$_okh_name.disabled-by-onekeyhidden" "$_okh_rkp/$_okh_name" 2>/dev/null; then
+                _okh_changed=$((_okh_changed + 1))
+            fi
+        fi
+    done
+    if [ "$_okh_changed" -gt 0 ]; then
+        okh_emit "- 伪回锁保护已解除：恢复 TEE_Auto-ToolBox 的 $_okh_changed 个自动 keybox 状态文件"
+        okh_log "BL relock guard cleared: restored TEE_Auto-ToolBox auto keybox state files=$_okh_changed"
+    fi
     return 0
 }

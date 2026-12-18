@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.4fix — 2026-12-19
+
+- 修复 v1.0.4 在真机上安装失败：未设置 `OKH_COPYRIGHT_DELAY` 时，版权声明后把空字符串传给 `sleep`（`sh: invalid number ''`），KernelSU 报 `Failed to install module script`，安装停在版权声明处，模块仍停留在旧版本。现在未设置或非法时都会正确回退为 2 秒；新增 `okh_copyright_delay_seconds()` 及单元测试覆盖未设置/0/非法值。
+- 版本号升级为 `v1.0.4fix` / `versionCode=10005`；版本校验和版本门禁现在支持 `v数字.数字.数字fix` 热修复后缀（`v1.0.4fix` 大于 `v1.0.4`、小于 `v1.0.5`）。
+- 其余功能与 v1.0.4 相同；默认版与 withMT 版均重新构建发布。
+
 ## v1.0.4 — 2026-12-19
 
 - 更新模式现在会识别 FuseHide 后端：

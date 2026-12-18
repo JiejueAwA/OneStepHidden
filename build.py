@@ -34,7 +34,7 @@ MT_SOURCE = ROOT / "mt" / MT_APK_BASENAME
 MT_ENTRY = f"mt/{MT_APK_BASENAME}"
 MT_SHA256 = "c33d39cc0e4809518b4dad22666cb710537eaf8b77488e81c2d1ca6a51184321"
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
+VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:fix[0-9]*)?$")
 
 REQUIRED_PAYLOAD = {
     "01-zygisksu.zip",

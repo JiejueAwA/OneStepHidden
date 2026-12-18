@@ -40,6 +40,16 @@ okh_now() {
     date '+%Y-%m-%d %H:%M:%S'
 }
 
+# The copyright notice delay must default to 2 seconds even when
+# OKH_COPYRIGHT_DELAY is unset (the common case on a real device).
+okh_copyright_delay_seconds() {
+    _okh_delay=${OKH_COPYRIGHT_DELAY:-2}
+    case "$_okh_delay" in
+        ''|*[!0-9]*) _okh_delay=2 ;;
+    esac
+    printf '%s\n' "$_okh_delay"
+}
+
 okh_log() {
     [ -d "$OKH_STATE_DIR" ] || mkdir -p "$OKH_STATE_DIR" 2>/dev/null
     printf '%s %s\n' "$(okh_now)" "$*" >> "$OKH_STATE_DIR/install.log" 2>/dev/null || true
@@ -72,25 +82,27 @@ okh_getprop() {
 }
 
 okh_version_triplet() {
-    printf '%s' "$1" | tr -d '\r' | sed -n 's/^[vV]*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\)$/\1 \2 \3/p'
+    printf '%s' "$1" | tr -d '\r' | sed -n 's/^[vV]*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\)\(fix[0-9]*\)\{0,1\}$/\1 \2 \3 \4/p' \
+        | awk '{ rank=0; if (NF >= 4 && $4 != "") { rank=substr($4,4); if (rank == "") rank=1; else rank=rank+1 } print $1, $2, $3, rank }'
 }
 
-# Print lt / eq / gt for two vX.Y.Z (or X.Y.Z) versions; return 1 if either is
-# not a three-part numeric version.
+# Print lt / eq / gt for two vX.Y.Z or vX.Y.ZfixN versions; return 1 if either
+# is not a supported version. A plain official number sorts before its fix.
 okh_compare_versions() {
     _okh_va=$(okh_version_triplet "$1")
     _okh_vb=$(okh_version_triplet "$2")
     [ -n "$_okh_va" ] || return 1
     [ -n "$_okh_vb" ] || return 1
 
-    _okh_amaj=${_okh_va%% *}
-    _okh_arest=${_okh_va#* }
-    _okh_amin=${_okh_arest%% *}
-    _okh_apat=${_okh_arest#* }
-    _okh_bmaj=${_okh_vb%% *}
-    _okh_brest=${_okh_vb#* }
-    _okh_bmin=${_okh_brest%% *}
-    _okh_bpat=${_okh_brest#* }
+    set -- $_okh_va $_okh_vb
+    _okh_amaj=$1
+    _okh_amin=$2
+    _okh_apat=$3
+    _okh_arank=$4
+    _okh_bmaj=$5
+    _okh_bmin=$6
+    _okh_bpat=$7
+    _okh_brank=$8
 
     if [ "$_okh_amaj" -lt "$_okh_bmaj" ]; then
         printf 'lt\n'
@@ -104,6 +116,10 @@ okh_compare_versions() {
         printf 'lt\n'
     elif [ "$_okh_apat" -gt "$_okh_bpat" ]; then
         printf 'gt\n'
+    elif [ "$_okh_arank" -gt "$_okh_brank" ]; then
+        printf 'gt\n'
+    elif [ "$_okh_arank" -lt "$_okh_brank" ]; then
+        printf 'lt\n'
     else
         printf 'eq\n'
     fi

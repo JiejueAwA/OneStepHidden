@@ -1,6 +1,6 @@
 id=onekeyhidden
 name=d3Ck's OneStepHidden
-version=v1.0.4
-versionCode=10004
+version=v1.0.4fix
+versionCode=10005
 author=ds & d3Ck
 description=d3Ck's OneStepHidden：一键安装并自动配置隐藏模块；仅支持 KernelSU/SukiSU、arm64、Android 12+。安装后重启生效。

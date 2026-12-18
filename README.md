@@ -1,18 +1,18 @@
-# d3Ck's OneStepHidden v1.0.4
+# d3Ck's OneStepHidden v1.0.4fix
 
-作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10004` ｜ 本地项目目录：`OneKeyHidden/`
+作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10005` ｜ 本地项目目录：`OneKeyHidden/`
 
 给 **KernelSU / SukiSU（及其 KSU 分支）** 用的一键安装、配置模块。把下面的 ZIP 当成普通模块刷入，重启一次；首次开机后它会自己完成 PIF 联网配置和 FuseHide 首次注入配置。
 
-**默认版（不内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.4.zip`（校验值在旁边的 `.sha256`）
-**withMT 内置版（额外内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.4-withMT.zip`（校验值在旁边的 `.sha256`）
+**默认版（不内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.4fix.zip`（校验值在旁边的 `.sha256`）
+**withMT 内置版（额外内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.4fix-withMT.zip`（校验值在旁边的 `.sha256`）
 两个包都包含 OneStepHidden 和所有常规子模块，只有是否内置 MT 管理器 APK 不同；`payload/` 是已经打进 ZIP 的原始模块包，**不要单独解压或刷 `payload/` 里的 ZIP**。
 
 国内网盘转存：[https://d3ck.lanzouw.com/b0xxu033i](https://d3ck.lanzouw.com/b0xxu033i)，密码：`d3ck`。
 
 ## 使用
 
-1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.4.zip`；已安装旧版的话也可直接在管理器里检查更新到 v1.0.4。
+1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.4fix.zip`；已安装旧版的话也可直接在管理器里检查更新到 v1.0.4fix。
 2. 等安装脚本输出「安装和初始配置完成」，**重启设备**。本模块不会自动重启。
 3. 重启后保持联网一小会儿，让 PIF 后台任务拉取最新随机模板；它不会弹窗，也不会阻塞开机。
 4. 查看 `/data/adb/onekeyhidden/selection.env` 可确认本机条件和选择结果；查看 `install.log` / `pif.log` 可排查失败。
@@ -327,7 +327,7 @@ FuseHide 有 LSPosed/libxposed（安装 APK 后在 LSPosed 启用）和独立 Zy
    ```sh
    git init -b main
    git add .
-   git commit -m "release: d3Ck's OneStepHidden v1.0.4"
+   git commit -m "release: d3Ck's OneStepHidden v1.0.4fix"
    git remote add origin https://github.com/OWNER/REPO.git
    git push -u origin main
    ```
@@ -338,16 +338,16 @@ FuseHide 有 LSPosed/libxposed（安装 APK 后在 LSPosed 启用）和独立 Zy
 
 ### 每次发新版本
 
-1. 修改 `src/module.prop`：`version=v1.0.5`（示例）并把 `versionCode` 增大。当前是 `10004`，以后每次发布必须更大，不能重复或回退。版本号只接受 `v数字.数字.数字`。
-2. 在 `CHANGELOG.md` 顶部添加同名的二级标题小节，例如 `## v1.0.5 — 2026-01-01`，下面写本版变更。tag 必须和 `module.prop` 的 `version` 完全一致；Release 说明会取这个 tag 对应的小节。
+1. 修改 `src/module.prop`：`version=v1.0.6`（示例）并把 `versionCode` 增大。当前是 `10005`，以后每次发布必须更大，不能重复或回退。版本号接受 `v数字.数字.数字` 或热修复格式 `v数字.数字.数字fix`。
+2. 在 `CHANGELOG.md` 顶部添加同名的二级标题小节，例如 `## v1.0.6 — 2026-01-01`，下面写本版变更。tag 必须和 `module.prop` 的 `version` 完全一致；Release 说明会取这个 tag 对应的小节。
 3. 提交并推送到 `main`，然后打 tag 并推送：
 
    ```sh
    git add src/module.prop CHANGELOG.md
-   git commit -m "release: v1.0.5"
+   git commit -m "release: v1.0.6"
    git push origin main
-   git tag v1.0.5
-   git push origin v1.0.5
+   git tag v1.0.6
+   git push origin v1.0.6
    ```
 
 推送 `v*` tag 后，[release.yml](.github/workflows/release.yml) 会自动：
@@ -358,7 +358,7 @@ FuseHide 有 LSPosed/libxposed（安装 APK 后在 LSPosed 启用）和独立 Zy
 4. `gh release create --draft` → 上传 ZIP 和 `.sha256` → `gh release edit --draft=false --latest`。每个 Release 只有一个 `.zip` 资产。
 5. 发布成功后更新滚动分支 `release-meta` 中的 `update.json`。
 
-发布后的 Release 资产示例：`OneStepHidden-v1.0.5.zip`、`OneStepHidden-v1.0.5.zip.sha256`，以及内置 MT 管理器的 `OneStepHidden-v1.0.5-withMT.zip`、`OneStepHidden-v1.0.5-withMT.zip.sha256`。`update.json` 指向默认版；更新检查文件位于：
+发布后的 Release 资产示例：`OneStepHidden-v1.0.6.zip`、`OneStepHidden-v1.0.6.zip.sha256`，以及内置 MT 管理器的 `OneStepHidden-v1.0.6-withMT.zip`、`OneStepHidden-v1.0.6-withMT.zip.sha256`。`update.json` 指向默认版；更新检查文件位于：
 
 ```text
 https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json
@@ -368,10 +368,10 @@ https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json
 
 ```json
 {
-  "version": "v1.0.5",
-  "versionCode": 10005,
-  "zipUrl": "https://github.com/OWNER/REPO/releases/download/v1.0.5/OneStepHidden-v1.0.5.zip",
-  "changelog": "https://raw.githubusercontent.com/OWNER/REPO/v1.0.5/CHANGELOG.md"
+  "version": "v1.0.6",
+  "versionCode": 10006,
+  "zipUrl": "https://github.com/OWNER/REPO/releases/download/v1.0.6/OneStepHidden-v1.0.6.zip",
+  "changelog": "https://raw.githubusercontent.com/OWNER/REPO/v1.0.6/CHANGELOG.md"
 }
 ```
 

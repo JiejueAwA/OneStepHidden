@@ -70,10 +70,7 @@ okh_emit "=================================================="
 okh_emit "! 不可贩卖：仅作者可以商用，其他人不可商业使用或贩卖。"
 okh_emit "! 本人名号仅限：解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺；如非以上名号均非本人。"
 okh_log "不可贩卖：仅作者可以商用，其他人不可商业使用或贩卖。本人名号仅限解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺；如非以上名号均非本人。"
-case "${OKH_COPYRIGHT_DELAY:-2}" in
-    ''|*[!0-9]*) _okh_copyright_delay=2 ;;
-    *) _okh_copyright_delay=$OKH_COPYRIGHT_DELAY ;;
-esac
+_okh_copyright_delay=$(okh_copyright_delay_seconds)
 sleep "$_okh_copyright_delay"
 
 # ---------------------------------------------------------------------------

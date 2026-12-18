@@ -228,11 +228,21 @@ assert_eq "version 1.0.0 < 1.0.1" "$(okh_compare_versions 'v1.0.0' 'v1.0.1')" "l
 assert_eq "version 1.0.1 == 1.0.1" "$(okh_compare_versions '1.0.1' 'v1.0.1')" "eq"
 assert_eq "version 1.0.1 > 1.0.0" "$(okh_compare_versions 'v1.0.1' 'v1.0.0')" "gt"
 assert_eq "version 1.10.0 > 1.2.0 numerically" "$(okh_compare_versions 'v1.10.0' 'v1.2.0')" "gt"
+assert_eq "hotfix v1.0.4fix > v1.0.4" "$(okh_compare_versions 'v1.0.4fix' 'v1.0.4')" "gt"
+assert_eq "hotfix v1.0.4fix == v1.0.4fix" "$(okh_compare_versions 'v1.0.4fix' 'v1.0.4fix')" "eq"
+assert_eq "hotfix v1.0.4fix < v1.0.5" "$(okh_compare_versions 'v1.0.4fix' 'v1.0.5')" "lt"
 if ! okh_compare_versions 'v1.0' 'v1.0.1' >/dev/null 2>&1; then
     pass "version compare rejects malformed version"
 else
     fail "version compare rejects malformed version"
 fi
+unset OKH_COPYRIGHT_DELAY
+assert_eq "copyright delay defaults to 2 when env is unset" "$(okh_copyright_delay_seconds)" "2"
+OKH_COPYRIGHT_DELAY=0
+assert_eq "copyright delay honors env override 0" "$(okh_copyright_delay_seconds)" "0"
+OKH_COPYRIGHT_DELAY=not-a-number
+assert_eq "copyright delay malformed env falls back to 2" "$(okh_copyright_delay_seconds)" "2"
+unset OKH_COPYRIGHT_DELAY
 assert_eq "release tag extracted from pretty JSON" "$(okh_parse_release_tag_from_json '{
   "url": "https://api.github.com/...",
   "tag_name": "v1.2.3",

@@ -46,7 +46,7 @@ def create_release_metadata(
     if not build.REPO_RE.fullmatch(repo_slug):
         fail(f"invalid GitHub repository slug: {repo_slug!r}")
     if not build.VERSION_RE.fullmatch(tag):
-        fail(f"tag must look like v1.2.3, got {tag!r}")
+        fail(f"tag must look like v1.2.3 or v1.2.3fix, got {tag!r}")
 
     zip_file = Path(zip_path) if zip_path is not None else ROOT / "dist" / build.artifact_name(tag)
     if not zip_file.is_file():

@@ -285,6 +285,10 @@ run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "installer exits 0"; else fail "installer exits 0 (rc=$INSTALL_RC)"; tail -n 30 "$TMP/install.out"; fi
 EXPECTED_A="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
 if [ "$(ksud_sequence)" = "$EXPECTED_A" ]; then pass "A installs all 10 payloads in the requested order"; else fail "A order: $(ksud_sequence)"; fi
+expect_grep "A install output carries non-sale author-only commercial notice" "$TMP/install.out" '不可贩卖：仅作者可以商用，其他人不可商业使用或贩卖'
+expect_grep "A install output lists all four author aliases" "$TMP/install.out" '本人名号仅限：解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺'
+expect_grep "A install.log carries non-sale license notice" "$OKH_ADB_DIR/onekeyhidden/install.log" '不可贩卖：仅作者可以商用，其他人不可商业使用或贩卖'
+expect_grep "A install.log lists all four author aliases" "$OKH_ADB_DIR/onekeyhidden/install.log" '本人名号仅限解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺'
 expect_file "A Printx_Rubbish installed" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/module.prop"
 expect_no_file "A Printx_Rubbish legacy installer removed" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/install.sh"
 expect_file "A Printx_Rubbish runtime files retained" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/PrintX.sh"

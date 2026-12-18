@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.3 — 2026-12-19
+
+- 更新内置 **NoMount** 模块：从 v2.3.1 (785) 升级到 **v2.4.0 (875)**，载荷来自 `261219/COMMON/Mount/NoMount-v2.4.0-release-875.zip`（固定 SHA-256 `4cdba64f9ae475de7b9cae0a698f22f8637cc70a8d47526c298a215da40ad8ce`）；NoMount 自己的 `module.prop`、模块 ID `nomount`、安装脚本与 WebUI 均保持上游原样。
+- 本版只更新 NoMount 载荷，其他模块载荷、默认版/withMT 版构建逻辑、TEESimulator keybox 自动更新关闭、TEE_Auto-ToolBox、MT 管理器音量键选择等 v1.0.2 逻辑均保持不变。
+- 更新源仍指向不含 MT 的默认版；`withMT` 依旧是 Release 上的独立手动下载资产。
+- 国内网盘转存：https://d3ck.lanzouw.com/b0xxu033i 密码：`d3ck`
+- 新增 `LICENSE` 自定义许可证：仅作者名号“解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺”可以商用；其他人不可商业使用或贩卖，再分发须保留许可证和署名。
+- 安装屏幕输出与 `/data/adb/onekeyhidden/install.log` 均加入“不可贩卖”和四位作者名号声明；构建的默认版与 withMT 版 ZIP 都会包含 `LICENSE`。
+
 ## v1.0.2 — 2026-12-19
 
 - 本地 `python build.py` 默认使用 `JiejueAwA/OneStepHidden` 的 `updateJson`，与 GitHub Release 工作流一致；`--repo` / `ONESTEPHIDDEN_REPO` / `GITHUB_REPOSITORY` 可覆盖仓库。

@@ -53,6 +53,9 @@ okh_emit "=================================================="
 okh_emit " d3Ck's OneStepHidden ${_okh_display_version:-unknown}"
 okh_emit " KernelSU/SukiSU one-click install & configuration"
 okh_emit "=================================================="
+okh_emit "! 不可贩卖：仅作者可以商用，其他人不可商业使用或贩卖。"
+okh_emit "! 本人名号仅限：解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺；如非以上名号均非本人。"
+okh_log "不可贩卖：仅作者可以商用，其他人不可商业使用或贩卖。本人名号仅限解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺；如非以上名号均非本人。"
 
 # ---------------------------------------------------------------------------
 # Preflight: check the environment and select every payload before changing

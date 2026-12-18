@@ -154,9 +154,10 @@ def collect_entries(with_mt: bool = False) -> list[tuple[Path, str]]:
     for path in sorted(SRC.rglob("*")):
         if path.is_file() and "__pycache__" not in path.parts:
             entries.append((path, path.relative_to(SRC).as_posix()))
-    readme = ROOT / "README.md"
-    if readme.is_file():
-        entries.append((readme, "README.md"))
+    for extra_name in ("README.md", "LICENSE"):
+        extra = ROOT / extra_name
+        if extra.is_file():
+            entries.append((extra, extra_name))
     for path in sorted(PAYLOAD.rglob("*")):
         if path.is_file():
             entries.append((path, path.relative_to(ROOT).as_posix()))

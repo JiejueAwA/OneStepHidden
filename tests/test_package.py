@@ -94,6 +94,11 @@ for rel, expected_id in flat_expected.items():
     actual_id = next(line.split("=", 1)[1].strip() for line in prop.splitlines() if line.startswith("id="))
     check(actual_id == expected_id, f"{rel}: module id is {expected_id}")
 
+with ZipFile(ROOT / "payload" / "08-nomount.zip") as archive:
+    prop = archive.read("module.prop").decode("utf-8")
+    check("version=v2.4.0 (875)" in prop, "NoMount payload is the v2.4.0 (875) release")
+    check("versionCode=875" in prop, "NoMount payload versionCode is 875")
+
 with ZipFile(ROOT / "payload" / "10-tee_auto_toolbox.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
     check("versionCode=20261201" in prop, "TEE_Auto-ToolBox payload is the v1.0 build")
@@ -131,9 +136,9 @@ with ZipFile(zip_path) as archive:
     check(archive.testzip() is None, "output ZIP CRC check passes")
     names = archive.namelist()
     check(len(names) == len(set(names)), "output ZIP has no duplicate paths")
-    for required in build.REQUIRED_SOURCES + ("README.md", "payload/SHA256SUMS", "payload/keybox.xml"):
+    for required in build.REQUIRED_SOURCES + ("README.md", "LICENSE", "payload/SHA256SUMS", "payload/keybox.xml"):
         check(required in names, f"ZIP contains {required}")
-    expected_names = set(build.REQUIRED_SOURCES) | {"README.md", "payload/SHA256SUMS"}
+    expected_names = set(build.REQUIRED_SOURCES) | {"README.md", "LICENSE", "payload/SHA256SUMS"}
     expected_names |= {f"payload/{rel}" for rel in manifest}
     check(set(names) == expected_names, "ZIP has no unexpected or stale entries")
     check(not any(name.startswith("mt/") for name in names), "default ZIP does not bundle the MT Manager APK")
@@ -161,6 +166,10 @@ with ZipFile(zip_path) as archive:
                 check(archive.read(rel) == (ROOT / "src" / rel).read_bytes(), f"ZIP source matches current src/: {rel}")
     if "README.md" in names:
         check(archive.read("README.md") == (ROOT / "README.md").read_bytes(), "ZIP README matches current README.md")
+    if "LICENSE" in names:
+        license_bytes = archive.read("LICENSE")
+        check(license_bytes == (ROOT / "LICENSE").read_bytes(), "ZIP LICENSE matches current LICENSE")
+        check("不可贩卖" in license_bytes.decode("utf-8") and "仅作者可以商用" in license_bytes.decode("utf-8"), "ZIP license includes non-sale and author-only commercial terms")
     if "customize.sh" in names:
         customize = archive.read("customize.sh")
         check(b'zygisksu/denylist_enforce' in customize or b'$OKH_ZYGISK_DIR/denylist_enforce' in customize, "ZIP customize.sh writes denylist_enforce (not enforce_denylist)")

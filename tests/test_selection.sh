@@ -1,0 +1,272 @@
+#!/usr/bin/env bash
+# Pure selection/unit tests. Runs in Git Bash or any POSIX shell using a fake
+# getprop/uname; it never touches a real /data partition.
+
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/src/bin/common.sh"
+
+PASS=0
+FAIL=0
+
+pass() {
+    PASS=$((PASS + 1))
+    printf 'ok   %s\n' "$1"
+}
+
+fail() {
+    FAIL=$((FAIL + 1))
+    printf 'FAIL %s\n' "$1"
+}
+
+assert_eq() {
+    if [ "$2" = "$3" ]; then
+        pass "$1"
+    else
+        fail "$1 (expected [$3], got [$2])"
+    fi
+}
+
+getprop() {
+    case "$1" in
+        ro.product.manufacturer) printf '%s\n' "${M_MANUF:-}" ;;
+        ro.product.vendor.manufacturer) printf '%s\n' "${M_VENDOR_MANUF:-}" ;;
+        ro.product.system.manufacturer) printf '%s\n' "${M_SYSTEM_MANUF:-}" ;;
+        ro.product.odm.manufacturer) printf '%s\n' "${M_ODM_MANUF:-}" ;;
+        ro.product.brand) printf '%s\n' "${M_BRAND:-}" ;;
+        ro.product.vendor.brand) printf '%s\n' "${M_VENDOR_BRAND:-}" ;;
+        ro.product.system.brand) printf '%s\n' "${M_SYSTEM_BRAND:-}" ;;
+        ro.product.odm.brand) printf '%s\n' "${M_ODM_BRAND:-}" ;;
+        ro.soc.manufacturer) printf '%s\n' "${M_SOC_MANUF:-}" ;;
+        ro.soc.model) printf '%s\n' "${M_SOC_MODEL:-}" ;;
+        ro.board.platform) printf '%s\n' "${M_BOARD_PLATFORM:-}" ;;
+        ro.hardware) printf '%s\n' "${M_HARDWARE:-}" ;;
+        ro.hardware.chipname) printf '%s\n' "${M_CHIPNAME:-}" ;;
+        ro.mediatek.platform) printf '%s\n' "${M_MTK_PLATFORM:-}" ;;
+        ro.boot.hardware) printf '%s\n' "${M_BOOT_HARDWARE:-}" ;;
+        ro.boot.hardware.platform) printf '%s\n' "${M_BOOT_PLATFORM:-}" ;;
+        ro.boot.flash.locked) printf '%s\n' "${M_FLASH_LOCKED:-}" ;;
+        ro.boot.vbmeta.device_state) printf '%s\n' "${M_VBMETA_STATE:-}" ;;
+        ro.boot.verifiedbootstate) printf '%s\n' "${M_VERIFIED_STATE:-}" ;;
+        ro.product.board) printf '%s\n' "${M_PRODUCT_BOARD:-}" ;;
+        *) printf '\n' ;;
+    esac
+}
+
+clear_mock() {
+    unset M_MANUF M_VENDOR_MANUF M_SYSTEM_MANUF M_ODM_MANUF
+    unset M_BRAND M_VENDOR_BRAND M_SYSTEM_BRAND M_ODM_BRAND
+    unset M_SOC_MANUF M_SOC_MODEL M_BOARD_PLATFORM M_HARDWARE
+    unset M_CHIPNAME M_MTK_PLATFORM M_BOOT_HARDWARE M_BOOT_PLATFORM M_PRODUCT_BOARD
+    unset M_FLASH_LOCKED M_VBMETA_STATE M_VERIFIED_STATE
+}
+
+# --- Xiaomi / Redmi versus other manufacturers -----------------------------
+clear_mock
+M_MANUF=Xiaomi
+M_BRAND=Redmi
+if okh_is_xiaomi_redmi_device && ! okh_should_install_pathmask; then
+    pass "Xiaomi + Redmi brand is excluded"
+else
+    fail "Xiaomi + Redmi brand is excluded"
+fi
+
+clear_mock
+M_MANUF=Xiaomi
+M_BRAND=POCO
+if okh_is_xiaomi_redmi_device && ! okh_should_install_pathmask; then
+    pass "Xiaomi manufacturer with POCO brand is excluded"
+else
+    fail "Xiaomi manufacturer with POCO brand is excluded"
+fi
+
+clear_mock
+M_MANUF=Redmi
+M_BRAND=Redmi
+if okh_is_xiaomi_redmi_device; then
+    pass "Redmi manufacturer is excluded"
+else
+    fail "Redmi manufacturer is excluded"
+fi
+
+clear_mock
+M_MANUF=samsung
+M_BRAND=samsung
+M_SOC_MANUF=Qualcomm
+M_BOARD_PLATFORM=kalama
+M_HARDWARE=qcom
+M_PRODUCT_BOARD=kalama
+if ! okh_is_xiaomi_redmi_device && ! okh_is_mediatek_device && okh_should_install_pathmask; then
+    pass "Qualcomm Samsung is eligible for PathMask"
+else
+    fail "Qualcomm Samsung is eligible for PathMask"
+fi
+
+clear_mock
+M_MANUF=Google
+M_BRAND=google
+M_SOC_MANUF=Google
+M_BOARD_PLATFORM=zuma
+M_HARDWARE=zuma
+if ! okh_is_xiaomi_redmi_device && ! okh_is_mediatek_device && okh_should_install_pathmask; then
+    pass "Qualcomm/Google Tensor is eligible for PathMask"
+else
+    fail "Qualcomm/Google Tensor is eligible for PathMask"
+fi
+
+# --- MediaTek detection across property layouts ----------------------------
+clear_mock
+M_MANUF=samsung
+M_BRAND=samsung
+M_SOC_MANUF=MediaTek
+M_BOARD_PLATFORM=MT6895
+if okh_is_mediatek_device && ! okh_should_install_pathmask; then
+    pass "MediaTek via ro.soc.manufacturer is excluded"
+else
+    fail "MediaTek via ro.soc.manufacturer is excluded"
+fi
+
+clear_mock
+M_MANUF=OnePlus
+M_BRAND=OnePlus
+M_BOARD_PLATFORM=mt6989
+M_HARDWARE=mt6989
+if okh_is_mediatek_device && ! okh_should_install_pathmask; then
+    pass "MediaTek via ro.board.platform/ro.hardware is excluded"
+else
+    fail "MediaTek via ro.board.platform/ro.hardware is excluded"
+fi
+
+clear_mock
+M_MANUF=HONOR
+M_BRAND=HONOR
+M_PRODUCT_BOARD=k6989v1_64
+if okh_is_mediatek_device && ! okh_should_install_pathmask; then
+    pass "MediaTek via ro.product.board is excluded"
+else
+    fail "MediaTek via ro.product.board is excluded"
+fi
+
+clear_mock
+M_MANUF=Xiaomi
+M_BRAND=Redmi
+M_SOC_MANUF=MediaTek
+if ! okh_should_install_pathmask; then
+    pass "Xiaomi/Redmi MediaTek is excluded"
+else
+    fail "Xiaomi/Redmi MediaTek is excluded"
+fi
+
+clear_mock
+M_MANUF=motorola
+M_BRAND=motorola
+M_BOARD_PLATFORM=mt6853
+if okh_is_mediatek_device; then
+    pass "Lowercase mt-prefixed platform is MediaTek"
+else
+    fail "Lowercase mt-prefixed platform is MediaTek"
+fi
+
+# --- Bootloader state and BL-hiding module classification -------------------
+assert_eq "BL locked: standard green/locked/1" "$(okh_bootloader_state_from_values 1 locked green)" "locked"
+assert_eq "BL locked: yellow verified state" "$(okh_bootloader_state_from_values 1 locked yellow)" "locked"
+assert_eq "BL unlocked: orange/0/unlocked" "$(okh_bootloader_state_from_values 0 unlocked orange)" "unlocked"
+assert_eq "BL explicit unlocked wins mixed props" "$(okh_bootloader_state_from_values 1 locked orange)" "unlocked"
+assert_eq "BL unknown with empty props" "$(okh_bootloader_state_from_values '' '' '')" "unknown"
+assert_eq "BL unknown with unsupported verified state" "$(okh_bootloader_state_from_values 1 locked blue)" "locked"
+
+RAWTMP=$(mktemp -d)
+OKH_BOOTCONFIG_PATH="$RAWTMP/bootconfig"
+OKH_CMDLINE_PATH="$RAWTMP/cmdline"
+M_FLASH_LOCKED=1
+M_VBMETA_STATE=locked
+M_VERIFIED_STATE=green
+: > "$OKH_BOOTCONFIG_PATH"
+: > "$OKH_CMDLINE_PATH"
+assert_eq "BL falls back to ro.boot props when raw boot files are empty" "$(okh_bootloader_state)" "locked"
+cat > "$OKH_BOOTCONFIG_PATH" <<'EOF'
+androidboot.flash.locked = 0
+androidboot.vbmeta.device_state = unlocked
+androidboot.verifiedbootstate = orange
+EOF
+assert_eq "BL raw bootconfig overrides PIF-spoofed locked props" "$(okh_bootloader_state)" "unlocked"
+: > "$OKH_BOOTCONFIG_PATH"
+printf '%s\n' 'androidboot.flash.locked=1 androidboot.vbmeta.device_state=locked androidboot.verifiedbootstate=green' > "$OKH_CMDLINE_PATH"
+assert_eq "BL raw cmdline can report locked" "$(okh_bootloader_state)" "locked"
+printf '%s\n' 'androidboot.flash.locked=0' > "$OKH_CMDLINE_PATH"
+assert_eq "BL raw cmdline unlocked overrides spoofed props" "$(okh_bootloader_state)" "unlocked"
+rm -rf "$RAWTMP"
+
+for _bl_hider in "nohello|NoHello" "zygisk_shamiko|Shamiko" "susfs4ksu|SUSFS for KernelSU" "bootloaderspoofer|BootloaderSpoofer" "bootloader-hide|Bootloader Hider" "custom_bl_hider|My module"; do
+    _bl_id=${_bl_hider%%|*}
+    _bl_name=${_bl_hider#*|}
+    if okh_is_bl_hiding_module "$_bl_id" "$_bl_name"; then
+        pass "BL-hiding module recognized: $_bl_id"
+    else
+        fail "BL-hiding module recognized: $_bl_id"
+    fi
+done
+
+if okh_is_bl_hiding_module "my_custom_id" "BL锁隐藏助手"; then
+    pass "BL-hiding module recognized by Chinese name"
+else
+    fail "BL-hiding module recognized by Chinese name"
+fi
+
+for _core_hider in "zygisksu|Zygisk Next" "hma_oss_zygisk|HMA-OSS Zygisk" "playintegrityfix|Play Integrity Fix [INJECT]" "playintegrityfork|Play Integrity Fork" "tricky_store|TEESimulator-RS_MapleSU" "pifork|PlayIntegrityFork" "vendor_tee|TEE Simulator Next" "com.example.clean|Tricky Store" "pathmask|PathMask 路径遮罩" "zygisk_fusehide|Zygisk - FuseHide" "nomount|NoMount" "Printx_Rubbish|A-循环清理乱拉屎的文件(夹)" "onekeyhidden|d3Ck's OneStepHidden"; do
+    _core_id=${_core_hider%%|*}
+    _core_name=${_core_hider#*|}
+    if ! okh_is_bl_hiding_module "$_core_id" "$_core_name"; then
+        pass "Non-BL-hider not classified as dedicated BL-hiding: $_core_id"
+    else
+        fail "Non-BL-hider unexpectedly classified as dedicated BL-hiding: $_core_id"
+    fi
+done
+
+# --- KMI parsing ------------------------------------------------------------
+assert_eq "KMI android14-6.1" "$(okh_kmi_from_uname '6.1.75-android14-11-g0c3559bcd85-ab14529422')" "android14-6.1"
+assert_eq "KMI android15-6.6" "$(okh_kmi_from_uname '6.6.30-android15-8-gdeadbeef')" "android15-6.6"
+assert_eq "KMI android16-6.12" "$(okh_kmi_from_uname '6.12.23-android16-2-gdeadbeef')" "android16-6.12"
+assert_eq "KMI android17-6.18" "$(okh_kmi_from_uname '6.18.2-android17-0-gdeadbeef')" "android17-6.18"
+assert_eq "KMI android12-5.10" "$(okh_kmi_from_uname '5.10.198-android12-9-gdeadbeef')" "android12-5.10"
+assert_eq "KMI fallback android14-6.1" "$(okh_kmi_from_values '6.1.75-custom-vendor' '14')" "android14-6.1"
+assert_eq "KMI fallback release 16.0.0" "$(okh_kmi_from_values '6.12.23-custom' '16.0.0')" "android16-6.12"
+if ! okh_kmi_from_values '6.1.75-custom' '' >/dev/null 2>&1; then
+    pass "KMI fallback rejects missing Android release"
+else
+    fail "KMI fallback rejects missing Android release"
+fi
+if ! PATHMASK_KMI_OVERRIDE='../../etc/passwd' okh_detect_kmi >/dev/null 2>&1; then
+    pass "KMI override rejects path traversal"
+else
+    fail "KMI override rejects path traversal"
+fi
+
+# --- Kernel threshold comparison -------------------------------------------
+assert_eq "6.1.75 is >= 5.10 -> NoMount" "$(okh_mount_for_kernel '6.1.75-android14-11' '5.10')" "nomount"
+assert_eq "5.10.198 equals 5.10 -> NoMount" "$(okh_mount_for_kernel '5.10.198-android12-9' '5.10')" "nomount"
+assert_eq "5.9.99 is < 5.10 -> Hybrid Mount" "$(okh_mount_for_kernel '5.9.99-custom' '5.10')" "hybrid_mount"
+assert_eq "4.14.186 is < 5.10 -> Hybrid Mount" "$(okh_mount_for_kernel '4.14.186-custom' '5.10')" "hybrid_mount"
+assert_eq "6.10.1 is numerically >= 6.6 -> NoMount" "$(okh_mount_for_kernel '6.10.1-custom' '6.6')" "nomount"
+assert_eq "6.5.10 is < 6.6 -> Hybrid Mount" "$(okh_mount_for_kernel '6.5.10-custom' '6.6')" "hybrid_mount"
+assert_eq "configurable threshold 6.6" "$(okh_mount_for_kernel '6.6.1-custom' '6.6')" "nomount"
+if ! okh_mount_for_kernel 'not-a-kernel' '5.10' >/dev/null 2>&1; then
+    pass "unparseable kernel is rejected"
+else
+    fail "unparseable kernel is rejected"
+fi
+
+# --- Property file editing --------------------------------------------------
+TMPD=$(mktemp -d)
+trap 'rm -rf "$TMPD"' EXIT
+PROP="$TMPD/pif.prop"
+printf 'FINGERPRINT=google/panther_beta/panther:CANARY/X/1:user/release-keys\nspoofVendingSdk=false\nDEBUG=false\n' > "$PROP"
+okh_set_prop_value "$PROP" spoofVendingSdk true
+okh_set_prop_value "$PROP" spoofVendingSdk true
+assert_eq "existing boolean replaced and idempotent" "$(grep -c '^spoofVendingSdk=true$' "$PROP")" "1"
+assert_eq "other PIF properties preserved" "$(grep -c '^spoofVendingSdk=false$' "$PROP")" "0"
+okh_set_prop_value "$PROP" NEW_KEY new-value
+assert_eq "missing property appended" "$(tail -n 1 "$PROP")" "NEW_KEY=new-value"
+
+printf '\nPASS=%s FAIL=%s\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

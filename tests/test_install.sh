@@ -1,0 +1,600 @@
+#!/usr/bin/env bash
+# End-to-end orchestration tests on a fake /data. Git Bash/MSYS is required.
+# Stubs replace ksud, getprop, uname and ownership/SELinux commands. The real
+# module payload ZIPs are read, so checksum verification and config extraction
+# operate on the actual packaged files.
+
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/okh-test.XXXXXX")
+STAGE="$TMP/stage"
+MOCK_BIN="$TMP/bin"
+MOCK_LOG="$TMP/mock.log"
+MOCK_PROPS="$TMP/props"
+MOCK_UNAME="$TMP/uname"
+export MOCK_LOG MOCK_PROPS MOCK_UNAME STAGE
+
+cleanup() {
+    rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+mkdir -p "$STAGE" "$MOCK_BIN"
+cp -a "$ROOT/src/." "$STAGE/"
+cp -a "$ROOT/payload" "$STAGE/payload"
+
+cat > "$MOCK_BIN/getprop" <<'STUB'
+#!/usr/bin/env bash
+if [ ! -r "$MOCK_PROPS" ]; then exit 0; fi
+awk -F= -v k="$1" '
+    $1 == k { print substr($0, index($0, "=") + 1); found = 1; exit }
+    END { if (!found) print "" }
+' "$MOCK_PROPS"
+STUB
+
+cat > "$MOCK_BIN/uname" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-}" = "-r" ]; then
+    cat "$MOCK_UNAME"
+else
+    /usr/bin/uname "$@"
+fi
+STUB
+
+cat > "$MOCK_BIN/chown" <<'STUB'
+#!/usr/bin/env bash
+printf 'chown %s\n' "$*" >> "$MOCK_LOG"
+exit 0
+STUB
+
+cat > "$MOCK_BIN/chcon" <<'STUB'
+#!/usr/bin/env bash
+printf 'chcon %s\n' "$*" >> "$MOCK_LOG"
+exit 0
+STUB
+
+cat > "$MOCK_BIN/restorecon" <<'STUB'
+#!/usr/bin/env bash
+printf 'restorecon %s\n' "$*" >> "$MOCK_LOG"
+exit 0
+STUB
+
+cat > "$MOCK_BIN/ksud" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-}" != "module" ] || [ "${2:-}" != "install" ]; then
+    echo "unexpected ksud invocation: $*" >&2
+    exit 2
+fi
+zip="$3"
+base=${zip##*/}
+printf 'ksud install %s\n' "$base" >> "$MOCK_LOG"
+if [ "${MOCK_FAIL_BASE:-}" = "$base" ]; then
+    echo "- simulated failure for $base"
+    exit 17
+fi
+case "$base" in
+    01-zygisksu.zip) id=zygisksu ;;
+    02-hma_oss_zygisk.zip) id=hma_oss_zygisk ;;
+    03-hma_uidfake.zip) id=hma-uidfake ;;
+    04-playintegrityfix.zip) id=playintegrityfix ;;
+    05-tricky_store.zip) id=tricky_store ;;
+    06-printx_rubbish.zip) id=Printx_Rubbish ;;
+    *_pathmask-ksu.zip) id=pathmask ;;
+    07-zygisk_fusehide.zip) id=zygisk_fusehide ;;
+    08-nomount.zip) id=nomount ;;
+    09-hybrid_mount.zip) id=hybrid_mount ;;
+    *) echo "unknown payload basename: $base" >&2; exit 3 ;;
+esac
+target="$OKH_ADB_DIR/modules_update/$id"
+rm -rf "$target"
+mkdir -p "$target"
+/usr/bin/unzip -oq "$zip" -d "$target" || exit 1
+if [ -f "$OKH_ADB_DIR/modules/$id/module.prop" ]; then
+    # Emulate KernelSU's active-module metadata update, including the fact that
+    # the installer removes an active disable/remove marker on update.
+    cp "$target/module.prop" "$OKH_ADB_DIR/modules/$id/module.prop"
+    : > "$OKH_ADB_DIR/modules/$id/update"
+    rm -f "$OKH_ADB_DIR/modules/$id/disable" "$OKH_ADB_DIR/modules/$id/remove"
+fi
+printf '%s\n' "- simulated installed $id"
+STUB
+
+chmod +x "$MOCK_BIN/getprop" "$MOCK_BIN/uname" "$MOCK_BIN/chown" \
+    "$MOCK_BIN/chcon" "$MOCK_BIN/restorecon" "$MOCK_BIN/ksud"
+export PATH="$MOCK_BIN:$PATH"
+export KSU=true ARCH=arm64 API=35 BOOTMODE=true
+export KSU_KERNEL_VER_CODE=12000 KSU_VER_CODE=12000
+export OKH_ADB_DIR="$TMP/data/adb"
+export OKH_USER_ROOT="$TMP/data"
+export OKH_BOOTCONFIG_PATH="$TMP/bootconfig"
+export OKH_CMDLINE_PATH="$TMP/cmdline"
+
+PASS=0
+FAIL=0
+pass() { PASS=$((PASS + 1)); printf 'ok   %s\n' "$1"; }
+fail() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$1"; }
+
+expect_file() {
+    if [ -f "$2" ]; then pass "$1"; else fail "$1 (missing $2)"; fi
+}
+expect_no_file() {
+    if [ ! -e "$2" ]; then pass "$1"; else fail "$1 (unexpected $2)"; fi
+}
+expect_value() {
+    local actual=""
+    [ -f "$2" ] && actual=$(cat "$2")
+    if [ "$actual" = "$3" ]; then pass "$1"; else fail "$1 (expected [$3], got [$actual])"; fi
+}
+expect_grep() {
+    if [ -f "$2" ] && grep -q -- "$3" "$2"; then pass "$1"; else fail "$1 (pattern [$3] not in $2)"; fi
+}
+expect_no_grep() {
+    if [ ! -f "$2" ] || ! grep -q -- "$3" "$2"; then pass "$1"; else fail "$1 (unexpected [$3] in $2)"; fi
+}
+
+write_props() {
+    local manuf=$1 brand=$2 rel=$3 soc=${4:-Qualcomm} platform=${5:-kalama} product_board=${6:-kalama} bl=${7:-unlocked} raw_bl=${8:-${7:-unlocked}}
+    local flash=0 vbmeta=unlocked verified=orange
+    if [ "$bl" = "locked" ]; then
+        flash=1 vbmeta=locked verified=green
+    elif [ "$bl" = "unknown" ]; then
+        flash="" vbmeta="" verified=""
+    fi
+    cat > "$MOCK_PROPS" <<EOF
+ro.product.manufacturer=$manuf
+ro.product.brand=$brand
+ro.build.version.release=$rel
+ro.build.version.sdk=35
+ro.soc.manufacturer=$soc
+ro.board.platform=$platform
+ro.hardware=$platform
+ro.product.board=$product_board
+ro.boot.flash.locked=$flash
+ro.boot.vbmeta.device_state=$vbmeta
+ro.boot.verifiedbootstate=$verified
+sys.boot_completed=1
+EOF
+    : > "$OKH_BOOTCONFIG_PATH"
+    : > "$OKH_CMDLINE_PATH"
+    if [ "$raw_bl" = "locked" ]; then
+        printf '%s\n' 'androidboot.flash.locked = 1' 'androidboot.vbmeta.device_state = locked' 'androidboot.verifiedbootstate = green' > "$OKH_BOOTCONFIG_PATH"
+        printf '%s\n' 'androidboot.flash.locked=1 androidboot.vbmeta.device_state=locked androidboot.verifiedbootstate=green' > "$OKH_CMDLINE_PATH"
+    elif [ "$raw_bl" = "unlocked" ]; then
+        printf '%s\n' 'androidboot.flash.locked = 0' 'androidboot.vbmeta.device_state = unlocked' 'androidboot.verifiedbootstate = orange' > "$OKH_BOOTCONFIG_PATH"
+        printf '%s\n' 'androidboot.flash.locked=0 androidboot.vbmeta.device_state=unlocked androidboot.verifiedbootstate=orange' > "$OKH_CMDLINE_PATH"
+    fi
+}
+
+reset_fixture() {
+    local manuf=$1 brand=$2 rel=$3 kernel=$4 soc=${5:-Qualcomm} platform=${6:-kalama} product_board=${7:-kalama} bl=${8:-unlocked} raw_bl=${9:-${8:-unlocked}}
+    rm -rf "$TMP/data"
+    unset OKH_CONFIG_FILE OKH_STATE_DIR NOMOUNT_MIN_KERNEL PATHMASK_KMI_OVERRIDE OKH_PIF_PROP KSUD_BIN MOCK_FAIL_BASE
+    export OKH_ADB_DIR="$TMP/data/adb"
+    export OKH_USER_ROOT="$TMP/data"
+    mkdir -p "$OKH_ADB_DIR/modules" "$OKH_ADB_DIR/modules_update"
+    mkdir -p "$OKH_USER_ROOT/user/0/com.android.providers.media.module"
+    mkdir -p "$OKH_USER_ROOT/user_de/0/com.android.providers.media.module/shared_prefs"
+    mkdir -p "$OKH_USER_ROOT/user/0/io.github.xiaotong6666.fusehide"
+    mkdir -p "$OKH_USER_ROOT/user_de/0/io.github.xiaotong6666.fusehide"
+    : > "$MOCK_LOG"
+    printf '%s\n' "$kernel" > "$MOCK_UNAME"
+    write_props "$manuf" "$brand" "$rel" "$soc" "$platform" "$product_board" "$bl" "$raw_bl"
+}
+
+add_active_module() {
+    local id=$1 name=$2
+    mkdir -p "$OKH_ADB_DIR/modules/$id"
+    printf 'id=%s\nname=%s\nversion=v1.0.0\nversionCode=1\nauthor=test\ndescription=test fixture\n' "$id" "$name" \
+        > "$OKH_ADB_DIR/modules/$id/module.prop"
+}
+
+install_baseline_active() {
+    add_active_module zygisksu "Zygisk Next"
+    add_active_module hma_oss_zygisk "HMA-OSS Zygisk"
+    add_active_module hma-uidfake "HMA UID Fake"
+}
+
+run_install() {
+    MODPATH="$STAGE" bash -c '. "$MODPATH/customize.sh"' > "$TMP/install.out" 2>&1
+    INSTALL_RC=$?
+}
+
+ksud_sequence() {
+    sed -n 's/^ksud install //p' "$MOCK_LOG" | tr '\n' ' '
+}
+
+simulate_reboot_move() {
+    for d in "$OKH_ADB_DIR"/modules_update/*; do
+        [ -d "$d" ] || continue
+        local id=${d##*/}
+        rm -rf "$OKH_ADB_DIR/modules/$id"
+        mv "$d" "$OKH_ADB_DIR/modules/$id"
+    done
+}
+
+echo "== Scenario A: Qualcomm Samsung, android14-6.1, Nomount =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-g0c3559bcd85-ab14529422'
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "installer exits 0"; else fail "installer exits 0 (rc=$INSTALL_RC)"; tail -n 30 "$TMP/install.out"; fi
+EXPECTED_A="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_A" ]; then pass "A installs all 9 payloads in the requested order"; else fail "A order: $(ksud_sequence)"; fi
+expect_file "A Printx_Rubbish installed" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/module.prop"
+expect_no_file "A Printx_Rubbish legacy installer removed" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/install.sh"
+expect_file "A Printx_Rubbish runtime files retained" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/PrintX.sh"
+expect_grep "A selection unlocked BL" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^BL_STATE=unlocked$'
+expect_grep "A selection no BL hider" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^BL_HIDING_MODULE=none$'
+expect_grep "A selection no BL skip" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SKIP_ATTESTATION=0$'
+expect_grep "A selection PIF required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=1$'
+expect_grep "A selection TEESim required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TEESIM_REQUIRED=1$'
+expect_no_file "A attestation_skipped marker absent" "$OKH_ADB_DIR/onekeyhidden/attestation_skipped"
+expect_value "A Zygisk Next memory_type=1" "$OKH_ADB_DIR/zygisksu/memory_type" "1"
+expect_value "A Zygisk Next denylist_enforce=2" "$OKH_ADB_DIR/zygisksu/denylist_enforce" "2"
+if cmp -s "$STAGE/payload/keybox.xml" "$OKH_ADB_DIR/tricky_store/keybox.xml"; then pass "A keybox copied to tricky_store"; else fail "A keybox mismatch"; fi
+expect_value "A Soter compatibility on" "$OKH_ADB_DIR/tricky_store/soter_forge" "1"
+expect_no_file "A soter_forge_disabled removed" "$OKH_ADB_DIR/tricky_store/soter_forge_disabled"
+expect_value "A soter_forge_toggle=1" "$OKH_ADB_DIR/tricky_store/soter_forge_toggle" "1"
+expect_value "A Soter certificates on" "$OKH_ADB_DIR/tricky_store/soter_certs" "on"
+expect_grep "A PIF spoof Vending SDK on" "$OKH_ADB_DIR/pif.prop" '^spoofVendingSdk=true$'
+expect_grep "A PIF spoof Vending Build off so SDK takes effect" "$OKH_ADB_DIR/pif.prop" '^spoofVendingBuild=false$'
+expect_no_grep "A PIF template not duplicated" "$OKH_ADB_DIR/pif.prop" '^FINGERPRINT=.*\nFINGERPRINT='
+MEDIADE="$OKH_USER_ROOT/user_de/0/com.android.providers.media.module/shared_prefs/hide_config_snapshot.xml"
+APPPREFS="$OKH_USER_ROOT/user/0/io.github.xiaotong6666.fusehide/shared_prefs/hide_config.xml"
+expect_file "A FuseHide injected snapshot created" "$MEDIADE"
+expect_grep "A FuseHide hide-all-root snapshot on" "$MEDIADE" 'name="enable_hide_all_root_entries" value="true"'
+expect_grep "A FuseHide hide-all-public snapshot on" "$MEDIADE" 'name="enable_hide_all_public_root_entries" value="true"'
+expect_file "A FuseHide app prefs created" "$APPPREFS"
+expect_grep "A FuseHide app switch on" "$APPPREFS" 'name="enable_hide_all_root_entries" value="true"'
+expect_grep "A selection KMI" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_KMI=android14-6.1$'
+expect_grep "A selection NoMount" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MOUNT_SELECTION=nomount$'
+expect_file "A install.complete marker" "$OKH_ADB_DIR/onekeyhidden/install.complete"
+expect_no_file "A PIF waits for first boot" "$OKH_ADB_DIR/onekeyhidden/pif_configured"
+expect_no_file "A FuseHide waits for post-fs-data" "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
+
+echo "== post-fs-data: first-boot FuseHide write and one-shot marker =="
+rm -f "$MEDIADE" "$APPPREFS" "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
+bash "$STAGE/post-fs-data.sh" >> "$TMP/install.out" 2>&1
+expect_file "post-fs-data writes MediaProvider snapshot" "$MEDIADE"
+expect_grep "post-fs-data enables public-root switch" "$MEDIADE" 'name="enable_hide_all_public_root_entries" value="true"'
+expect_file "post-fs-data writes FuseHide app prefs" "$APPPREFS"
+expect_file "post-fs-data sets one-shot marker" "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
+printf 'SENTINEL\n' > "$MEDIADE"
+bash "$STAGE/post-fs-data.sh" >> "$TMP/install.out" 2>&1
+expect_value "post-fs-data does not overwrite later user edits" "$MEDIADE" "SENTINEL"
+
+echo "== PIF worker: success, retry, and failure paths =="
+simulate_reboot_move
+PIF_ACTIVE="$OKH_ADB_DIR/modules/playintegrityfix"
+cat > "$PIF_ACTIVE/autopif.sh" <<'FAKE'
+#!/bin/sh
+p="$OKH_ADB_DIR/pif.prop"
+grep -qx 'spoofVendingSdk=true' "$p" || exit 7
+grep -qx 'spoofVendingBuild=false' "$p" || exit 8
+if [ -n "${FAKE_AUTOPIF_COUNTER:-}" ]; then
+    n=0
+    [ -f "$FAKE_AUTOPIF_COUNTER" ] && n=$(cat "$FAKE_AUTOPIF_COUNTER")
+    n=$((n + 1))
+    printf '%s\n' "$n" > "$FAKE_AUTOPIF_COUNTER"
+    [ "$n" -lt "${FAKE_AUTOPIF_NEED:-1}" ] && exit 9
+fi
+sed -i 's|^FINGERPRINT=.*|FINGERPRINT=google/fake_canary/fake:CANARY/FAKE.260101.001/12345678:user/release-keys|; s|^MODEL=.*|MODEL=Pixel 99 Pro|; s|^SECURITY_PATCH=.*|SECURITY_PATCH=2026-12-05|' "$p"
+exit 0
+FAKE
+export FAKE_AUTOPIF_COUNTER="$TMP/autopif_counter"
+export FAKE_AUTOPIF_NEED=1
+export PIF_RETRIES=2 PIF_RETRY_DELAY=0 PIF_WAIT_SECONDS=5 PIF_NETWORK_WAIT_SECONDS=0
+rm -f "$OKH_ADB_DIR/onekeyhidden/pif_configured" "$OKH_ADB_DIR/onekeyhidden/pif.failed" "$FAKE_AUTOPIF_COUNTER"
+bash "$STAGE/bin/pif-setup.sh" >/dev/null 2>&1
+PIF_RC=$?
+if [ "$PIF_RC" -eq 0 ]; then pass "PIF worker success exits 0"; else fail "PIF worker success rc=$PIF_RC"; fi
+expect_grep "PIF worker applied fake latest template" "$OKH_ADB_DIR/pif.prop" '^MODEL=Pixel 99 Pro$'
+expect_grep "PIF worker kept spoofVendingSdk=true" "$OKH_ADB_DIR/pif.prop" '^spoofVendingSdk=true$'
+expect_grep "PIF worker kept spoofVendingBuild=false" "$OKH_ADB_DIR/pif.prop" '^spoofVendingBuild=false$'
+expect_file "PIF worker creates success marker" "$OKH_ADB_DIR/onekeyhidden/pif_configured"
+expect_no_file "PIF worker clears failed marker" "$OKH_ADB_DIR/onekeyhidden/pif.failed"
+
+rm -f "$OKH_ADB_DIR/onekeyhidden/pif_configured" "$OKH_ADB_DIR/onekeyhidden/pif.failed" "$FAKE_AUTOPIF_COUNTER"
+export FAKE_AUTOPIF_NEED=3
+export PIF_RETRIES=3
+bash "$STAGE/bin/pif-setup.sh" >/dev/null 2>&1
+PIF_RC=$?
+if [ "$PIF_RC" -eq 0 ]; then pass "PIF worker retries then exits 0"; else fail "PIF worker retry rc=$PIF_RC"; fi
+expect_value "PIF worker used 3 attempts" "$FAKE_AUTOPIF_COUNTER" "3"
+expect_grep "PIF log records third attempt" "$OKH_ADB_DIR/onekeyhidden/pif.log" 'PIF template fetch attempt 3/3'
+
+rm -f "$OKH_ADB_DIR/onekeyhidden/pif_configured" "$OKH_ADB_DIR/onekeyhidden/pif.failed" "$FAKE_AUTOPIF_COUNTER"
+export FAKE_AUTOPIF_NEED=999
+export PIF_RETRIES=2
+bash "$STAGE/bin/pif-setup.sh" >/dev/null 2>&1
+PIF_RC=$?
+if [ "$PIF_RC" -ne 0 ]; then pass "PIF worker failure exits nonzero"; else fail "PIF worker failure unexpectedly returned 0"; fi
+expect_no_file "PIF failure does not set success marker" "$OKH_ADB_DIR/onekeyhidden/pif_configured"
+expect_file "PIF failure leaves diagnostic marker" "$OKH_ADB_DIR/onekeyhidden/pif.failed"
+expect_grep "PIF failure still has spoofVendingSdk=true staged" "$OKH_ADB_DIR/pif.prop" '^spoofVendingSdk=true$'
+expect_grep "PIF failure still has spoofVendingBuild=false staged" "$OKH_ADB_DIR/pif.prop" '^spoofVendingBuild=false$'
+
+echo "== PIF worker: connectivity-probe timeout must not skip autopif =="
+NETBIN="$TMP/netbin"
+mkdir -p "$NETBIN"
+printf '#!/bin/sh\nexit 0\n' > "$NETBIN/sleep"
+printf '#!/bin/sh\nexit 0\n' > "$NETBIN/dumpsys"
+printf '#!/bin/sh\nexit 1\n' > "$NETBIN/ping"
+chmod +x "$NETBIN/sleep" "$NETBIN/dumpsys" "$NETBIN/ping"
+rm -f "$OKH_ADB_DIR/onekeyhidden/pif_configured" "$OKH_ADB_DIR/onekeyhidden/pif.failed" "$FAKE_AUTOPIF_COUNTER"
+export FAKE_AUTOPIF_NEED=1 PIF_RETRIES=1 PIF_NETWORK_WAIT_SECONDS=1
+PATH="$NETBIN:$PATH" bash "$STAGE/bin/pif-setup.sh" >/dev/null 2>&1
+PIF_RC=$?
+if [ "$PIF_RC" -eq 0 ]; then pass "PIF worker still succeeds after network probe timeout"; else fail "PIF worker probe-timeout rc=$PIF_RC"; fi
+expect_grep "PIF log records network probe timeout" "$OKH_ADB_DIR/onekeyhidden/pif.log" 'network probe timed out'
+expect_file "PIF worker marks success after probe timeout plus successful autopif" "$OKH_ADB_DIR/onekeyhidden/pif_configured"
+
+echo "== service.sh: background launch reaches the PIF worker =="
+rm -f "$OKH_ADB_DIR/onekeyhidden/pif_configured" "$OKH_ADB_DIR/onekeyhidden/pif.failed" "$FAKE_AUTOPIF_COUNTER"
+export FAKE_AUTOPIF_NEED=1 PIF_RETRIES=1 PIF_NETWORK_WAIT_SECONDS=0
+bash "$STAGE/service.sh" >/dev/null 2>&1
+SERVICE_RC=$?
+if [ "$SERVICE_RC" -eq 0 ]; then pass "service.sh returns immediately with exit 0"; else fail "service.sh rc=$SERVICE_RC"; fi
+for _wait_i in $(seq 1 80); do
+    [ -f "$OKH_ADB_DIR/onekeyhidden/pif_configured" ] && break
+    sleep 0.25
+done
+expect_file "service.sh background worker creates pif_configured" "$OKH_ADB_DIR/onekeyhidden/pif_configured"
+expect_grep "service.sh worker applied the template" "$OKH_ADB_DIR/pif.prop" '^MODEL=Pixel 99 Pro$'
+
+echo "== uninstall.sh: remove only OneKeyHidden state =="
+bash "$STAGE/uninstall.sh" >/dev/null 2>&1
+expect_no_file "uninstall removes OneKeyHidden state" "$OKH_ADB_DIR/onekeyhidden"
+expect_file "uninstall leaves child module installed" "$OKH_ADB_DIR/modules/playintegrityfix/module.prop"
+expect_file "uninstall leaves keybox in place" "$OKH_ADB_DIR/tricky_store/keybox.xml"
+
+echo "== Scenario B: Xiaomi/Redmi Snapdragon below 5.10 threshold =="
+unset FAKE_AUTOPIF_COUNTER FAKE_AUTOPIF_NEED PIF_RETRIES PIF_RETRY_DELAY PIF_WAIT_SECONDS PIF_NETWORK_WAIT_SECONDS
+reset_fixture Xiaomi Redmi 12 '5.9.99-custom' Qualcomm kalama kalama
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "B installer exits 0"; else fail "B installer exits 0 (rc=$INSTALL_RC)"; tail -n 25 "$TMP/install.out"; fi
+EXPECTED_B="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 09-hybrid_mount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_B" ]; then pass "B skips PathMask, installs Printx, and uses Hybrid Mount"; else fail "B order: $(ksud_sequence)"; fi
+expect_no_file "B Soter compatibility removed" "$OKH_ADB_DIR/tricky_store/soter_forge"
+expect_value "B Soter disabled marker" "$OKH_ADB_DIR/tricky_store/soter_forge_disabled" "1"
+expect_value "B Soter toggle 0" "$OKH_ADB_DIR/tricky_store/soter_forge_toggle" "0"
+expect_value "B Soter certs off" "$OKH_ADB_DIR/tricky_store/soter_certs" "off"
+expect_grep "B selection Xiaomi/Redmi" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^IS_XIAOMI_REDMI=1$'
+expect_grep "B selection pathmask off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
+expect_grep "B selection Hybrid Mount" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MOUNT_SELECTION=hybrid_mount$'
+expect_file "B FuseHide snapshot still written" "$OKH_USER_ROOT/user_de/0/com.android.providers.media.module/shared_prefs/hide_config_snapshot.xml"
+
+echo "== Scenario C: MediaTek Samsung on android15-6.6 =="
+reset_fixture samsung samsung 15 '6.6.30-android15-8-gdeadbeef' MediaTek MT6989 mt6989
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "C installer exits 0"; else fail "C installer exits 0 (rc=$INSTALL_RC)"; tail -n 25 "$TMP/install.out"; fi
+EXPECTED_C="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_C" ]; then pass "C skips PathMask, installs Printx, and 6.6 selects NoMount"; else fail "C order: $(ksud_sequence)"; fi
+expect_value "C Soter compatibility off by disable marker" "$OKH_ADB_DIR/tricky_store/soter_forge_disabled" "1"
+expect_value "C Soter certs off" "$OKH_ADB_DIR/tricky_store/soter_certs" "off"
+expect_grep "C selection MediaTek" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^IS_MEDIATEK=1$'
+expect_grep "C selection NoMount" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MOUNT_SELECTION=nomount$'
+
+echo "== Scenario D: required PathMask KMI is not bundled -> fail before changing modules =="
+reset_fixture samsung samsung 16 '6.1.75-android16-2-gdeadbeef'
+run_install
+if [ "$INSTALL_RC" -ne 0 ]; then pass "D unsupported KMI exits nonzero"; else fail "D unsupported KMI unexpectedly installed"; fi
+if [ ! -s "$MOCK_LOG" ]; then pass "D no ksud install attempted"; else fail "D should not invoke ksud: $(cat "$MOCK_LOG")"; fi
+expect_grep "D explains unsupported KMI" "$TMP/install.out" '没有匹配 KMI android16-6.1'
+expect_no_file "D no install.complete marker" "$OKH_ADB_DIR/onekeyhidden/install.complete"
+
+echo "== Scenario E: NOMOUNT_MIN_KERNEL override =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+printf 'NOMOUNT_MIN_KERNEL=6.6\n' > "$OKH_ADB_DIR/onekeyhidden.conf"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "E installer exits 0 with threshold override"; else fail "E rc=$INSTALL_RC"; tail -n 25 "$TMP/install.out"; fi
+expect_grep "E 6.1 is below overridden 6.6 threshold" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MOUNT_SELECTION=hybrid_mount$'
+if [[ "$(ksud_sequence)" == *"09-hybrid_mount.zip "* ]]; then pass "E installs Hybrid Mount under override"; else fail "E order: $(ksud_sequence)"; fi
+unset OKH_CONFIG_FILE
+
+echo "== Scenario F: a child installer failure stops configuration and is logged =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+export MOCK_FAIL_BASE=04-playintegrityfix.zip
+run_install
+unset MOCK_FAIL_BASE
+if [ "$INSTALL_RC" -ne 0 ]; then pass "F child failure returns nonzero"; else fail "F child failure unexpectedly returned 0"; fi
+expect_grep "F names failing PIF installer" "$TMP/install.out" 'Play Integrity Fix 安装失败'
+expect_no_file "F stops before post-install config marker" "$OKH_ADB_DIR/onekeyhidden/install.complete"
+expect_no_file "F does not write ZN config after child failure" "$OKH_ADB_DIR/zygisksu/memory_type"
+
+echo "== Scenario G: BL reads locked, no active BL-hiding module -> skip TEESim/PIF/PathMask =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef' Qualcomm kalama kalama locked
+add_active_module zygisk_shamiko "Shamiko"
+: > "$OKH_ADB_DIR/modules/zygisk_shamiko/disable"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "G installer exits 0 under BL-relock guard"; else fail "G rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
+EXPECTED_G="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_G" ]; then pass "G installs ZN/HMA/FuseHide/Printx/mount only"; else fail "G order: $(ksud_sequence)"; fi
+expect_no_file "G TEESimulator not installed" "$OKH_ADB_DIR/modules_update/tricky_store"
+expect_no_file "G PIF not installed" "$OKH_ADB_DIR/modules_update/playintegrityfix"
+expect_no_file "G PathMask not installed" "$OKH_ADB_DIR/modules_update/pathmask"
+expect_no_file "G keybox not written" "$OKH_ADB_DIR/tricky_store/keybox.xml"
+expect_no_file "G PIF prop not written" "$OKH_ADB_DIR/pif.prop"
+expect_file "G Printx still installed" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/module.prop"
+expect_grep "G selection shows locked BL" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^BL_STATE=locked$'
+expect_grep "G disabled Shamiko is not counted" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^BL_HIDING_MODULE=none$'
+expect_grep "G guard active" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SKIP_ATTESTATION=1$'
+expect_grep "G PIF skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=0$'
+expect_grep "G TEESim skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TEESIM_REQUIRED=0$'
+expect_grep "G PathMask skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
+expect_grep "G Soter skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SOTER_ENABLED=0$'
+expect_file "G attestation_skipped marker" "$OKH_ADB_DIR/onekeyhidden/attestation_skipped"
+bash "$STAGE/service.sh" >> "$TMP/install.out" 2>&1
+expect_no_file "G service does not launch PIF worker" "$OKH_ADB_DIR/onekeyhidden/pif.log"
+rm -f "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
+bash "$STAGE/post-fs-data.sh" >> "$TMP/install.out" 2>&1
+expect_file "G FuseHide still applies under BL guard" "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
+expect_file "G FuseHide snapshot still exists" "$OKH_USER_ROOT/user_de/0/com.android.providers.media.module/shared_prefs/hide_config_snapshot.xml"
+
+echo "== Scenario H: BL reads locked but enabled Shamiko exists -> normal stack =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef' Qualcomm kalama kalama locked
+add_active_module zygisk_shamiko "Shamiko"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "H installer exits 0 with BL-hiding module present"; else fail "H rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
+if [ "$(ksud_sequence)" = "$EXPECTED_A" ]; then pass "H installs full 9-payload stack"; else fail "H order: $(ksud_sequence)"; fi
+expect_grep "H selection detects Shamiko" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^BL_HIDING_MODULE=zygisk_shamiko$'
+expect_grep "H no BL guard" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SKIP_ATTESTATION=0$'
+expect_grep "H TEESim required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TEESIM_REQUIRED=1$'
+expect_grep "H PIF required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=1$'
+expect_grep "H PathMask required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=1$'
+expect_grep "H Soter enabled" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SOTER_ENABLED=1$'
+expect_file "H keybox written" "$OKH_ADB_DIR/tricky_store/keybox.xml"
+expect_value "H Soter forge on" "$OKH_ADB_DIR/tricky_store/soter_forge" "1"
+expect_no_file "H no attestation_skipped marker" "$OKH_ADB_DIR/onekeyhidden/attestation_skipped"
+
+echo "== Scenario I: PIF spoofs props locked but raw bootconfig is unlocked -> do not false-skip =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef' Qualcomm kalama kalama locked unlocked
+add_active_module playintegrityfix "Play Integrity Fix [INJECT]"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "I installer exits 0 with existing PIF"; else fail "I rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
+if [ "$(ksud_sequence)" = "$EXPECTED_A" ]; then pass "I reinstall keeps full stack"; else fail "I order: $(ksud_sequence)"; fi
+expect_grep "I spoofed props are not treated as BL hider" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^BL_HIDING_MODULE=none$'
+expect_grep "I raw bootconfig reports unlocked" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^BL_STATE=unlocked$'
+expect_grep "I no BL guard" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SKIP_ATTESTATION=0$'
+expect_grep "I PIF reinstall allowed" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=1$'
+
+echo "== Scenario J: update mode -> only installed package members; FuseHide excluded; no config writes =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+install_baseline_active
+add_active_module playintegrityfix "Play Integrity Fix [INJECT]"
+add_active_module tricky_store "TEESimulator-RS_MapleSU"
+add_active_module pathmask "PathMask 路径遮罩"
+add_active_module zygisk_fusehide "Zygisk - FuseHide"
+add_active_module nomount "NoMount"
+printf 'old-fusehide-version\n' > "$OKH_ADB_DIR/modules/zygisk_fusehide/old_version_marker"
+mkdir -p "$OKH_ADB_DIR/onekeyhidden" "$OKH_ADB_DIR/zygisksu" "$OKH_ADB_DIR/tricky_store" "$(dirname "$MEDIADE")"
+printf 'old-install-complete\n' > "$OKH_ADB_DIR/onekeyhidden/install.complete"
+printf 'old-pif-config\n' > "$OKH_ADB_DIR/onekeyhidden/pif_configured"
+printf 'old-fuse-config\n' > "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
+printf 'old-pif-log\n' > "$OKH_ADB_DIR/onekeyhidden/pif.log"
+printf 'OLD-ZN-MEMORY\n' > "$OKH_ADB_DIR/zygisksu/memory_type"
+printf 'OLD-ZN-DENY\n' > "$OKH_ADB_DIR/zygisksu/denylist_enforce"
+printf 'OLD-KEYBOX\n' > "$OKH_ADB_DIR/tricky_store/keybox.xml"
+printf 'OLD-PIF-PROP\n' > "$OKH_ADB_DIR/pif.prop"
+printf 'OLD-FUSE-SNAPSHOT\n' > "$MEDIADE"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "J update-mode installer exits 0"; else fail "J rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
+EXPECTED_J="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_J" ]; then pass "J updates installed members, excludes FuseHide and missing Printx"; else fail "J order: $(ksud_sequence)"; fi
+expect_no_file "J FuseHide payload not updated" "$OKH_ADB_DIR/modules_update/zygisk_fusehide"
+expect_no_file "J missing Printx not added" "$OKH_ADB_DIR/modules_update/Printx_Rubbish"
+expect_value "J FuseHide active files untouched" "$OKH_ADB_DIR/modules/zygisk_fusehide/old_version_marker" "old-fusehide-version"
+expect_grep "J selection install mode update" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^INSTALL_MODE=update$'
+expect_grep "J selection UPDATE_MODE=1" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_MODE=1$'
+expect_grep "J selection FuseHide excluded" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_FUSEHIDE=0$'
+expect_grep "J selection missing Printx skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_PRINTX=0$'
+expect_grep "J selection PIF update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=1$'
+expect_grep "J selection TEESim update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TEESIM_REQUIRED=1$'
+expect_grep "J selection PathMask update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=1$'
+expect_grep "J selection mount update action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_MOUNT=1$'
+expect_grep "J selection keeps installed NoMount" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MOUNT_SELECTION=nomount$'
+expect_file "J update_only marker" "$OKH_ADB_DIR/onekeyhidden/update_only"
+expect_no_file "J attestation_skipped absent" "$OKH_ADB_DIR/onekeyhidden/attestation_skipped"
+expect_value "J ZN memory_type config untouched" "$OKH_ADB_DIR/zygisksu/memory_type" "OLD-ZN-MEMORY"
+expect_value "J ZN denylist config untouched" "$OKH_ADB_DIR/zygisksu/denylist_enforce" "OLD-ZN-DENY"
+expect_value "J keybox untouched" "$OKH_ADB_DIR/tricky_store/keybox.xml" "OLD-KEYBOX"
+expect_value "J pif.prop untouched" "$OKH_ADB_DIR/pif.prop" "OLD-PIF-PROP"
+expect_value "J FuseHide snapshot untouched" "$MEDIADE" "OLD-FUSE-SNAPSHOT"
+expect_value "J pif_configured preserved" "$OKH_ADB_DIR/onekeyhidden/pif_configured" "old-pif-config"
+expect_value "J fusehide_configured preserved" "$OKH_ADB_DIR/onekeyhidden/fusehide_configured" "old-fuse-config"
+expect_value "J pif.log preserved" "$OKH_ADB_DIR/onekeyhidden/pif.log" "old-pif-log"
+expect_grep "J install.complete refreshed" "$OKH_ADB_DIR/onekeyhidden/install.complete" '^completed='
+bash "$STAGE/service.sh" >> "$TMP/install.out" 2>&1
+expect_value "J service does not rerun PIF in update mode" "$OKH_ADB_DIR/onekeyhidden/pif.log" "old-pif-log"
+bash "$STAGE/post-fs-data.sh" >> "$TMP/install.out" 2>&1
+expect_value "J post-fs-data does not rewrite FuseHide in update mode" "$MEDIADE" "OLD-FUSE-SNAPSHOT"
+
+echo "== Scenario K: update mode preserves disabled state/old mount variant; vendor rules still skip PathMask =="
+reset_fixture Xiaomi Redmi 15 '6.6.30-android15-8-gdeadbeef' Qualcomm kalama kalama unlocked unlocked
+install_baseline_active
+: > "$OKH_ADB_DIR/modules/hma-uidfake/disable"
+add_active_module playintegrityfix "Play Integrity Fix [INJECT]"
+add_active_module tricky_store "TEESimulator-RS_MapleSU"
+add_active_module pathmask "PathMask 路径遮罩"
+add_active_module zygisk_fusehide "Zygisk - FuseHide"
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
+add_active_module hybrid_mount "Hybrid Mount"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "K update-mode installer exits 0"; else fail "K rc=$INSTALL_RC"; tail -n 40 "$TMP/install.out"; fi
+EXPECTED_K="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 04-playintegrityfix.zip 05-tricky_store.zip 06-printx_rubbish.zip 09-hybrid_mount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_K" ]; then pass "K updates installed Printx/mount variant, skips Xiaomi PathMask and FuseHide"; else fail "K order: $(ksud_sequence)"; fi
+expect_file "K disabled hma-uidfake remains disabled after update" "$OKH_ADB_DIR/modules/hma-uidfake/disable"
+expect_grep "K vendor gate kept off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SOTER_ENABLED=0$'
+expect_grep "K PIF still updated despite vendor" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=1$'
+expect_grep "K TEESim still updated despite vendor" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TEESIM_REQUIRED=1$'
+expect_grep "K PathMask skipped for Xiaomi" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
+expect_grep "K installed Printx updated" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_PRINTX=1$'
+expect_grep "K installed old HybridMount variant updated" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MOUNT_SELECTION=hybrid_mount$'
+expect_grep "K fresh default would have been NoMount" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MOUNT_DEFAULT_SELECTION=nomount$'
+expect_no_file "K no new NoMount installed" "$OKH_ADB_DIR/modules_update/nomount"
+expect_no_file "K PathMask payload not updated" "$OKH_ADB_DIR/modules_update/pathmask"
+expect_no_file "K FuseHide payload not updated" "$OKH_ADB_DIR/modules_update/zygisk_fusehide"
+expect_no_file "K no keybox written in update mode" "$OKH_ADB_DIR/tricky_store/keybox.xml"
+expect_no_file "K no Soter forge written in update mode" "$OKH_ADB_DIR/tricky_store/soter_forge"
+expect_no_file "K no pif.prop written in update mode" "$OKH_ADB_DIR/pif.prop"
+expect_file "K Printx update staged" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/module.prop"
+expect_file "K HybridMount update staged" "$OKH_ADB_DIR/modules_update/hybrid_mount/module.prop"
+
+echo "== Scenario L: update mode + fake-relock guard -> do not update installed TEESim/PIF/PathMask =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef' Qualcomm kalama kalama locked locked
+install_baseline_active
+add_active_module playintegrityfix "Play Integrity Fix [INJECT]"
+add_active_module tricky_store "TEESimulator-RS_MapleSU"
+add_active_module pathmask "PathMask 路径遮罩"
+add_active_module zygisk_fusehide "Zygisk - FuseHide"
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
+add_active_module nomount "NoMount"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "L update-mode BL guard installer exits 0"; else fail "L rc=$INSTALL_RC"; tail -n 40 "$TMP/install.out"; fi
+EXPECTED_L="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip 06-printx_rubbish.zip 08-nomount.zip "
+if [ "$(ksud_sequence)" = "$EXPECTED_L" ]; then pass "L updates baseline/Printx/mount only under BL guard"; else fail "L order: $(ksud_sequence)"; fi
+expect_no_file "L installed PIF not updated under BL guard" "$OKH_ADB_DIR/modules_update/playintegrityfix"
+expect_no_file "L installed TEESim not updated under BL guard" "$OKH_ADB_DIR/modules_update/tricky_store"
+expect_no_file "L installed PathMask not updated under BL guard" "$OKH_ADB_DIR/modules_update/pathmask"
+expect_no_file "L FuseHide never updated" "$OKH_ADB_DIR/modules_update/zygisk_fusehide"
+expect_file "L baseline ZN updated" "$OKH_ADB_DIR/modules_update/zygisksu/module.prop"
+expect_file "L Printx updated" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/module.prop"
+expect_file "L mount updated" "$OKH_ADB_DIR/modules_update/nomount/module.prop"
+expect_grep "L PIF/TEESim not classified as dedicated BL hiders" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^BL_HIDING_MODULE=none$'
+expect_grep "L BL guard active in update mode" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SKIP_ATTESTATION=1$'
+expect_grep "L PIF update skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PIF_REQUIRED=0$'
+expect_grep "L TEESim update skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TEESIM_REQUIRED=0$'
+expect_grep "L PathMask update skipped" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
+expect_grep "L active PIF remains old fixture version" "$OKH_ADB_DIR/modules/playintegrityfix/module.prop" '^version=v1\.0\.0$'
+expect_grep "L active TEESim remains old fixture version" "$OKH_ADB_DIR/modules/tricky_store/module.prop" '^version=v1\.0\.0$'
+expect_grep "L active PathMask remains old fixture version" "$OKH_ADB_DIR/modules/pathmask/module.prop" '^version=v1\.0\.0$'
+expect_file "L update_only marker" "$OKH_ADB_DIR/onekeyhidden/update_only"
+expect_file "L attestation_skipped marker" "$OKH_ADB_DIR/onekeyhidden/attestation_skipped"
+expect_no_file "L no keybox written" "$OKH_ADB_DIR/tricky_store/keybox.xml"
+expect_no_file "L no pif.prop written" "$OKH_ADB_DIR/pif.prop"
+bash "$STAGE/service.sh" >> "$TMP/install.out" 2>&1
+expect_no_file "L no PIF worker log" "$OKH_ADB_DIR/onekeyhidden/pif.log"
+
+echo "== Scenario M: update mode never fails on unsupported KMI when PathMask is not installed =="
+reset_fixture samsung samsung 16 '6.1.75-android16-2-gdeadbeef'
+install_baseline_active
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "M baseline-only update succeeds even without matching KMI payload"; else fail "M rc=$INSTALL_RC"; tail -n 30 "$TMP/install.out"; fi
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip " ]; then pass "M updates only the three installed baseline modules"; else fail "M order: $(ksud_sequence)"; fi
+expect_grep "M update mode selected" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_MODE=1$'
+expect_grep "M PathMask action not required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
+expect_no_grep "M no KMI fatal in output" "$TMP/install.out" '没有匹配 KMI'
+expect_file "M update_only marker" "$OKH_ADB_DIR/onekeyhidden/update_only"
+
+echo "== Scenario N: installed PathMask with no matching KMI payload is kept, update continues =="
+reset_fixture samsung samsung 16 '6.1.75-android16-2-gdeadbeef'
+install_baseline_active
+add_active_module pathmask "PathMask 路径遮罩"
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "N update succeeds when PathMask KMI payload is unavailable"; else fail "N rc=$INSTALL_RC"; tail -n 30 "$TMP/install.out"; fi
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-hma_uidfake.zip " ]; then pass "N skips unavailable PathMask payload and updates baseline"; else fail "N order: $(ksud_sequence)"; fi
+expect_grep "N warning explains unavailable KMI payload" "$TMP/install.out" '当前更新包不含本机匹配 KMI 的 PathMask 载荷'
+expect_grep "N PathMask action turned off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
+expect_grep "N installed PathMask remains old fixture version" "$OKH_ADB_DIR/modules/pathmask/module.prop" '^version=v1\.0\.0$'
+expect_no_file "N PathMask not staged for update" "$OKH_ADB_DIR/modules_update/pathmask"
+
+printf '\nPASS=%s FAIL=%s\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

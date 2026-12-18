@@ -1,0 +1,364 @@
+# d3Ck's OneStepHidden v1.0.0
+
+作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10000` ｜ 本地项目目录：`OneKeyHidden/`
+
+给 **KernelSU / SukiSU（及其 KSU 分支）** 用的一键安装、配置模块。把下面的 ZIP 当成普通模块刷入，重启一次；首次开机后它会自己完成 PIF 联网配置和 FuseHide 首次注入配置。
+
+**直接刷这个文件：** `dist/OneStepHidden-v1.0.0.zip`  
+校验值在旁边的 `dist/OneStepHidden-v1.0.0.zip.sha256`。`payload/` 是已经打进 ZIP 的原始模块包，**不要单独解压或刷 `payload/` 里的 ZIP**。
+
+## 使用
+
+1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.0.zip`。
+2. 等安装脚本输出「安装和初始配置完成」，**重启设备**。本模块不会自动重启。
+3. 重启后保持联网一小会儿，让 PIF 后台任务拉取最新随机模板；它不会弹窗，也不会阻塞开机。
+4. 查看 `/data/adb/onekeyhidden/selection.env` 可确认本机条件和选择结果；查看 `install.log` / `pif.log` 可排查失败。
+
+支持范围：仅 KernelSU/SukiSU 的 `arm64`、Android 12+（API 31+），并要求安装时系统已完成开机（`sys.boot_completed=1`）。KernelSU 内核版本码至少 `10940`，管理器/ksud 版本码至少 `11575`。**不支持 Magisk / APatch / recovery**：随附的 TEESimulator 包只有 KSU 构建，安装过程也直接调用 `ksud module install`。
+
+## 安装顺序
+
+安装全部通过已运行的 `ksud module install` 完成。任一子模块失败时整个安装会停止并记录日志，不会继续写后面的配置；已经装好的子模块不会被自动撤回。
+
+| 顺序 | 模块 | 内置版本 | 说明 |
+|---|---|---|---|
+| 1 | Zygisk Next | 1.5.3 (880-22a1bf5) | 后续 Zygisk 模块的基础 |
+| 2 | HMA-OSS Zygisk | oss-179 | 其自带安装器会同时尝试安装 HMA-OSS 管理器 APK |
+| 3 | HMA UID Fake | 0.4.0+1c71b6c | HMA 两件套的第二件；不额外改配置 |
+| 4 | Play Integrity Fix | v4.10-inject-s | INJECT 版；**BL 回锁保护时跳过** |
+| 5 | TEESimulator-RS | 6.0.41_MapleSU | 仅 arm64；**BL 回锁保护时跳过** |
+| 6 | PathMask | 2.8.3 | **条件安装**，必须匹配 KMI；BL 回锁保护时也跳过 |
+| 7 | Zygisk - FuseHide | 1.243 (243-f6a23c0) | 自动写入两项开关 |
+| 8 | 路径清理 Printx_Rubbish | V1.3.4_Steady (versionCode 22) | **始终安装**；原版 `A-循环清理乱拉屎的文件(夹)`，见下方说明 |
+| 9 | NoMount 或 Hybrid Mount | NoMount v2.3.1 / Hybrid Mount 6.2.6 | **条件选择**，二选一；始终放在最后安装 |
+
+带「跳过」的步骤不会出现在实际执行中，因此总步骤是动态的（6～9 步）。HMA-OSS 的配置按你的要求先不管；它的安装器本身可能会装自己的管理器，这是上游包的行为。
+
+### 路径清理模块（Printx_Rubbish）
+
+这是工作区里原 `A-循环清理乱拉屎的文件夹_22.zip` 的 `Printx_Rubbish` 模块，始终安装（无论厂商/BL 条件），但放在挂载元模块**之前**，避免待生效的元模块阻断后续普通模块安装。
+
+原包是旧式 `install.sh` 模块：如果设备已经存在 `/data/media/0/Android/PrintX/清理垃圾/`，安装时会调用 `/system/bin/getevent` 等用户按音量键，在无人值守的一键安装里会卡住。仓库里的 `payload/06-printx_rubbish.zip` 因此做了**只改安装方式、不改运行文件**的规范重打包：移除 `install.sh`，加一个只打印提示的 `customize.sh`，让 KernelSU 走普通非交互解压；`module.prop`、`PrintX.sh`、`service.sh`、`清理环境.sh`、`cron.d` 等原文件内容不变，已有的 PrintX 配置也会保留。重打包脚本为 `scripts/prepare_printx_payload.py`，并固定校验原包 SHA-256。
+
+## 更新模式（已有安装）
+
+### 何时进入更新模式
+
+在写入任何子模块之前，如果 `/data/adb/modules/` 里的下面三个**启用目录中已有 `module.prop` 且未标记 `remove`**，就进入更新模式：
+
+- `zygisksu`（Zygisk Next）
+- `hma_oss_zygisk`（HMA-OSS Zygisk）
+- `hma-uidfake`（HMA UID Fake）
+
+三者缺任何一个都走原来的「全新安装/补装」逻辑。该判定只看当前真实安装的模块，不依赖 `/data/adb/onekeyhidden/` 之前的状态文件，因此旧版本或手工装过这三个模块的环境也能正确进入更新模式。模块只是被 `disable` 禁用仍然算已安装（更新后会恢复禁用标记，不会擅自重新启用）。
+
+### 更新模式做什么
+
+- **只更新已安装且本更新包确实携带载荷的模块**：只对同时满足「当前已安装（未标记 remove）」和「新包 `payload/` 包含对应文件」的模块调用 `ksud module install`。
+- **不新增缺失模块**：旧环境没装的模块不会因为新版本包带了它就补装。比如更新包里新增了一个模块，旧环境不会被强塞；本包没带某个已安装模块，也不会删除它，保持原版本。
+- **FuseHide 排除在更新之外**：即使已安装 FuseHide，也不更新它的模块包，更不改写其配置。它维持旧版本、旧配置。
+- **只更新模块包，不重新配置**：更新模式不写 Zygisk Next 的两个开关文件、不写 keybox、不改 Soter 开/关、不写 `pif.prop`、不重写 FuseHide 快照；写入 `update_only` 标记后，`service.sh` 不启动 PIF `autopif`，`post-fs-data.sh` 也不重写 FuseHide。旧的一次性标记原样保留，`install.complete` 仅在最后刷新时间。
+- **厂商与 KMI 条件继续生效**：PIF/TEESimulator 只要已安装且未被 BL 回锁保护跳过就更新；PathMask 必须已安装、厂商符合（非小米/红米且非联发科）且更新包含匹配 KMI 的载荷才更新。若已安装 PathMask 但当前更新包没有本机 KMI 的载荷，只警告并保持旧版 PathMask，不中断其他模块更新（全新安装遇到此情况仍然会在预检阶段报错）。
+- **挂载元模块不切换**：已安装 NoMount 就只更新 NoMount，已安装 Hybrid Mount 就只更新 Hybrid Mount；不会因为新包/当前内核分界改选而装上另一套元模块，未安装任何挂载元模块也不会在更新模式新增。
+- **禁用状态保留**：被 `disable` 的已安装模块更新后重新写回 `disable` 标记；Pending remove（有 `remove` 标记）不算已安装、不更新。
+- **伪回锁保护依旧保留**：BL 回锁保护命中时，已安装的 PIF、TEESimulator、PathMask **也不会被更新**；Zygisk Next、HMA 两件套、Printx_Rubbish、已安装的挂载元模块仍照更新。此时 `selection.env` 中 `SKIP_ATTESTATION=1`，并写入 `attestation_skipped`/`update_only`。
+
+更新模式下 `selection.env` 会写 `INSTALL_MODE=update`、`UPDATE_MODE=1`、各 `UPDATE_*` 候选标记，以及实际执行的 `PIF_REQUIRED` / `TEESIM_REQUIRED` / `PATHMASK_REQUIRED` / `MOUNT_SELECTION`，方便核对本次到底更新了什么。这里的动作标记是 0 时表示没执行；`SOTER_ENABLED` 仍表达厂商策略，不代表更新模式写了 Soter 文件。
+
+## 条件选择
+
+### 小米/红米 与 联发科
+
+- 判定「厂商/品牌是小米或红米」时，同时读取 `ro.product.manufacturer`、`ro.product.brand` 及对应的 `vendor/system/odm` 变体；不区分大小写，包含 `Xiaomi`、`Redmi` 即命中。POCO 通常由 Xiaomi 代工，因此 `manufacturer=Xiaomi, brand=POCO` 也会被归到小米系而跳过 PathMask。
+- 判定「联发科」时读取 `ro.soc.manufacturer`、`ro.soc.model`、`ro.board.platform`、`ro.hardware`、`ro.hardware.chipname`、`ro.mediatek.platform`、`ro.boot.hardware`、`ro.boot.hardware.platform`、`ro.product.board`，并检查可读的 `/proc/device-tree/compatible`。可识别 `MediaTek`、`MTK`、`MTxxxx`、`Kxxxx` 等写法。
+
+### 临时 Root / 伪回锁保护（BL 回锁）
+
+安装前优先从内核提供的原始启动信息判定 BL 状态，避免被 PIF 的 `resetprop` 欺骗：
+
+- 优先读 `/proc/bootconfig` 的 `androidboot.flash.locked`、`androidboot.vbmeta.device_state`、`androidboot.verifiedbootstate`（支持 `key = value`）。
+- 其次读 `/proc/cmdline` 的 `androidboot.*=值`。
+- 两者都拿不到任何字段时才回退到 `ro.boot.flash.locked`、`ro.boot.vbmeta.device_state`、`ro.boot.verifiedbootstate`。
+
+值语义：`flash.locked` 的 `1` 是锁定、`0` 是解锁；`vbmeta.device_state` 为 `locked`/`unlocked`；`verifiedbootstate` 的 `green`/`yellow` 是锁定、`orange`/`red` 是解锁。只要出现任一明确解锁信号就判 `unlocked`；否则出现锁定信号判 `locked`；都读不到判 `unknown`。只有 **`locked`** 才可能触发跳过。
+
+同时扫描 `/data/adb/modules/*`（只算没有 `disable`/`remove` 的已启用模块）的 `id` 和 `name`，只把**专门的 BL 隐藏类模块**算入：NoHello/nohello、SUSFS/susfs4ksu、Shamiko/zygisk_shamiko、Zygisk Assistant、BootloaderSpoofer、`bl_hide`/`hide_bl` 类 id，以及名称带 `bootloader spoof/hide`、`隐藏BL`、`BL隐藏`、`回锁` 的模块。`/data/adb/nohello`、`/data/adb/susfs4ksu`、`/data/adb/susfs` 配置目录存在时也视为已安装。
+
+**PIF、TEESimulator、Tricky Store、PIFork、VBMetaFixer 不再算作 BL 隐藏类模块**：它们是证明/属性伪装模块，不是专门的 BL 隐藏模块。区分「真回锁/伪回锁/免解临时 Root」和「PIF 把属性改成 locked」靠的是上面的原始 bootconfig；这样在更新模式下，即使 PIF/TEESim 已安装，伪回锁保护仍然能命中并阻止它们被更新。
+
+判定规则：**`BL_STATE=locked` 且没有已启用的 BL 隐藏类模块** → `SKIP_ATTESTATION=1`，按临时 Root / 伪回锁场景处理：
+
+- 全新安装时跳过安装：Play Integrity Fix、TEESimulator-RS、PathMask。
+- 更新模式时跳过更新：即使 PIF、TEESimulator-RS、PathMask 已安装也不更新它们；其他已安装模块照常更新。
+- 跳过配置：不写 keybox、不写 Soter 开关、不写 `/data/adb/pif.prop`；`service.sh` 不启动 PIF 的 `autopif` 后台任务。
+- 已有的 PIF/TEESimulator/PathMask 模块和配置**不会删除或改写**，只是本次安装不动它们。
+- 仍会安装：Zygisk Next、HMA-OSS、HMA UID Fake、FuseHide、Printx_Rubbish、NoMount/Hybrid Mount；FuseHide 首启快照仍生效。
+
+条件矩阵：
+
+| 设备/状态 | PIF | TEESimulator-RS | PathMask | TEESimulator Soter 兼容 + 证书链 |
+|---|---|---|---|---|
+| BL 显示回锁且无已启用 BL 隐藏类模块 | 跳过 | 跳过 | 跳过 | 不适用（不写） |
+| 未被上一行跳过，且小米/红米 **或** 联发科 | 安装 | 安装 | 不安装 | **显式关闭** |
+| 未被上一行跳过，且非小米/红米 **且** 非联发科 | 安装 | 安装 | 安装匹配 KMI 的版本 | **开启** |
+
+注意：TEESimulator-RS 的 Soter 兼容性原本在缺少 `soter_forge_disabled` 时**默认开启**。因此在仅因小米/红米/联发科而跳过 PathMask 的设备上，会显式写入关闭标记，而不是仅仅「跳过打开」；Soter 证书链写为 `off`。如果整组因 BL 回锁保护被跳过，则完全不触碰这些文件。
+
+### PathMask KMI
+
+优先从 `uname -r` 读取 `androidNN` 分支和 `主版本.次版本`，例如：
+
+- `6.1.75-android14-11-g0c3559bcd85-ab14529422` → `android14-6.1`
+- `6.6.30-android15-8-gdeadbeef` → `android15-6.6`
+- `6.12.23-android16-2-gdeadbeef` → `android16-6.12`
+
+若内核字符串不带 `androidNN`，才回退为 `ro.build.version.release` 的主版本 + 内核主/次版本。**只接受内置载荷中存在的精确 KMI**，不做近似替换：
+
+| KMI | 内置包 |
+|---|---|
+| android12-5.10 | ✅ |
+| android13-5.10 | ✅ |
+| android13-5.15 | ✅ |
+| android14-5.15 | ✅ |
+| android14-6.1 | ✅ |
+| android15-6.6 | ✅ |
+| android16-6.12 | ✅ |
+| android17-6.18 | ✅ |
+
+如果本机需要 PathMask，但没有匹配 KMI 的内置包，安装器会在**安装任何子模块之前**报错停止。可用 `/data/adb/onekeyhidden.conf` 的 `PATHMASK_KMI_OVERRIDE=android14-6.1` 显式指定（仅建议在你确认内核 ABI 匹配时使用）。
+
+### NoMount / Hybrid Mount 的内核分界
+
+你的原始需求里「内核版本大于等于……安装 NoMount」没有写具体数字。这里默认取 **5.10**，因为随附的 NoMount v2.3.1 内置 LKM 的最低标准 GKI 支持就是 5.10，而 Hybrid Mount 还带 android-4.14 后端。
+
+- 内核 `>= 5.10` → NoMount (`nomount`)
+- 内核 `< 5.10` → Hybrid Mount (`hybrid_mount`)
+- 比较的是内核数字主/次版本，不是字符串；`6.10` 比 `6.6` 大。
+
+如果想把分界改为例如 6.6，在**再次刷入前**创建 `/data/adb/onekeyhidden.conf`：
+
+```sh
+NOMOUNT_MIN_KERNEL=6.6
+```
+
+同一配置文件也可以调 PIF 后台任务（默认值就够用）：
+
+```sh
+PIF_RETRIES=5
+PIF_RETRY_DELAY=20
+PIF_WAIT_SECONDS=180
+PIF_NETWORK_WAIT_SECONDS=300
+```
+
+改阈值不需要重新构建 ZIP；重新刷一遍 OneStepHidden 即可按新阈值选择挂载元模块。注意一次只能有一个元模块生效，如果设备已有别的元模块，最后一步可能被 KernelSU 拒绝，前 7 个模块仍已安装。
+
+## 刷完后自动写入的配置
+
+以下字段均按随附版本的代码核实，不是猜测的「同名开关」。
+
+### Zygisk Next
+
+在 `/data/adb/zygisksu/`：
+
+| 文件 | 写入值 | 对应界面 |
+|---|---|---|
+| `memory_type` | `1` | 内存隐藏方式 → 匿名内存 |
+| `denylist_enforce` | `2` | 排除列表策略 → 仅挂载还原 (`just_umount`) |
+
+不修改 `denylist_policy`（「非 Root 应用作为排除列表」那个开关保持原状）。这些文件是 Zygisk Next WebUI 自己使用的持久化标志；重启后由 `zygiskd` 读取。
+
+### TEESimulator-RS
+
+- 将 OneStepHidden 内置的 `keybox.xml`（来自工作区 `261218/keybox.xml`）以原子替换方式放到 `/data/adb/tricky_store/keybox.xml`，权限 `0600`，并校验字节一致。需求里的 `tricy_store` 是少了个 `k`；TEESimulator 实际只读 `/data/adb/tricky_store/`，所以写到正确目录。
+- 条件成立时写：`soter_forge=1`、`soter_forge_toggle=1`、`soter_certs=on`，并删除 `soter_forge_disabled`。
+- 条件不成立时写：`soter_forge_disabled=1`、`soter_forge_toggle=0`、`soter_certs=off`，并删除 `soter_forge`。
+
+### Play Integrity Fix
+
+- 若 `/data/adb/pif.prop` 不存在，则先复制 PIF 包内自带的 `pif.prop` 作为初始模板；若已存在则保留现有内容，只改下面两项。写入 `spoofVendingSdk=true`，**同时写 `spoofVendingBuild=false`**：PIF 的 `zygisk.cpp` 是 `if (spoofVendingBuild) … else if (spoofVendingSdk)`，默认模板的 `spoofVendingBuild=true` 会让 Spoof Sdk 完全不执行；关掉前者，Spoof Sdk 才真正生效。
+- 首次开机的 `service.sh` 会在后台调用 PIF 自己的 `/data/adb/modules/playintegrityfix/autopif.sh`，从官方列表随机挑选一个最新的 Pixel Canary 机型，并把新指纹/机型/安全补丁写进 `/data/adb/pif.prop`。`autopif.sh` 会保留 `spoofVendingSdk`，OneStepHidden 在运行前后及成功后都会再校验它为 `true`。
+- 等系统启动完成后，会先等网络被探测为可用（最多 300 秒；优先看 `dumpsys connectivity` 的 `VALIDATED`，否则探测公共地址）。即使探测超时，也仍会照常尝试 `autopif.sh`，避免因 ICMP/连通性验证被拦而误放弃。之后最多尝试 5 次、间隔 20 秒。全部失败时不会标记成功，下一次开机会自动重试；此时预置的 `spoofVendingSdk=true` 仍然保留，但指纹可能还是旧模板。日志在 `/data/adb/onekeyhidden/pif.log`。
+- 除了为让 Spoof Sdk 生效而关闭的 `spoofVendingBuild`，模板原有的其余开关不改。
+- PIF 上游说明：`spoofVendingSdk` 只在 Android 13 及以上对 Play Store 生效；在 Android 12 上即使开关已打开也不会改变 Play Store 的 SDK 版本。
+
+### FuseHide
+
+在注入的 MediaProvider 进程读取配置前，写入设备保护存储下的 `shared_prefs/hide_config_snapshot.xml`；如果设备安装了可选的 FuseHide 管理器，也同时写它的 `shared_prefs/hide_config.xml`，避免管理器里的旧配置反过来覆盖。覆盖的 MediaProvider 包名：
+
+- `com.android.providers.media.module`
+- `com.google.android.providers.media.module`
+
+两个开关都设为 `true`：
+
+| 配置键 | 中文界面 |
+|---|---|
+| `enable_hide_all_root_entries` | 隐藏所有一级目录 |
+| `enable_hide_all_public_root_entries` | 隐藏公共存储卷根目录条目 |
+
+其余字段保留该版本源码默认值（一级隐藏例外仍为 `Android / DCIM / Document / Download / Movies / Pictures`，默认隐藏包与包专属规则也保留）。也就是说「隐藏所有」是打开那个模式的开关，不是清空它内置的可见例外，以免连 `/sdcard/Android/data` 等目录一起破坏。
+
+写入文件会对齐 MediaProvider 的 UID/GID 和权限，并优先从原应用数据目录复制完整 SELinux 上下文（含应用专属的 MLS 类别；取不到上下文时才回退到 `restorecon -R`，不使用会清掉类别的 `-F`）。这一步在首次开机的 `post-fs-data` 阶段完成，并有一次性标记 `fusehide_configured`；之后你在 FuseHide 管理器里改的配置不会被 OneStepHidden 每次开机重置。重新刷入 OneStepHidden 会清除该标记并重新应用。
+
+## 首次开机流程
+
+1. KernelSU 把 `modules_update/` 中本次安装的模块移到 `modules/`。
+2. `OneStepHidden/post-fs-data.sh`：在 MediaProvider 启动前写 FuseHide 注入快照，成功后写 `fusehide_configured`。
+3. `OneStepHidden/service.sh`：若 `update_only` 存在（更新模式），直接退出，不启动 PIF 后台、不改写配置；若 `attestation_skipped` 存在（BL 回锁保护），同样直接退出；否则在 `pif_configured` 不存在时启动后台 `bin/pif-setup.sh`，自己立即返回，不拖慢开机。
+4. `pif-setup.sh`：等 `sys.boot_completed=1` 和网络就绪，清空可能干扰随机的 `PRODUCT/MODEL` 环境变量，执行 PIF 的 `autopif.sh`，校验新模板及 `spoofVendingSdk=true`、`spoofVendingBuild=false`，成功后写 `pif_configured`；失败写 `pif.failed`，下次开机再试。
+
+状态目录 `/data/adb/onekeyhidden/`：
+
+| 文件 | 含义 |
+|---|---|
+| `install.log` | 本次安装、配置、FuseHide 启动日志 |
+| `install.log.prev` | 上一次安装日志（若存在） |
+| `selection.env` | 内核、厂商、BL 状态/BL 隐藏模块、是否跳过证明栈、PathMask、Soter、挂载选择 |
+| `install.complete` | 子模块安装及初始配置已完成 |
+| `update_only` | 本次是更新模式；首启脚本据此不再写配置或启动 PIF |
+| `attestation_skipped` | BL 回锁保护已触发；`service.sh` 据此不启动 PIF 任务 |
+| `fusehide_configured` | FuseHide 首启快照已写 |
+| `pif_configured` / `pif.failed` | PIF 首次联网配置成功 / 最近一次失败原因 |
+| `pif.log` | PIF 后台任务每次尝试的日志 |
+
+## 重新安装与卸载
+
+- 已有三个基础模块（`zygisksu` + `hma_oss_zygisk` + `hma-uidfake`）时，重新刷入进入更新模式，只更新已安装模块，不重置一次性标记、不写配置，详见「更新模式」。否则按全新安装重建状态、重置一次性标记并重新写配置。
+- 卸载 OneStepHidden **只删除它自己的 `/data/adb/onekeyhidden/` 状态**，不会卸载由它装好的 6～9 个子模块（取决于 BL/厂商条件），也不会删除 keybox、PIF 配置或 FuseHide 快照。子模块请按需在管理器里逐个移除。
+- HMA-OSS 的管理器 APK 由 HMA-OSS 自己的安装器安装，OneStepHidden 不会额外卸载它。
+
+## GitHub 仓库与 Release 发布
+
+项目内已经带好发布脚手架：`.github/workflows/release.yml`、`scripts/release_meta.py` 和 `CHANGELOG.md`。没有硬编码任何尚不存在的 GitHub 用户名/仓库名，推到任意 `OWNER/REPO` 都能用。
+
+### 首次上传
+
+1. 在 GitHub 新建空仓库（建议 public；KernelSU 的 `updateJson` 需要匿名可读取），例如仓库名 `OneStepHidden`。
+2. 在本目录初始化并推送到 `main`。`.gitignore` 会忽略 `dist/`、缓存和本地临时产物，约 39 MB 的二进制由 GitHub Actions 在发布时重新构建。
+
+   ```sh
+   git init -b main
+   git add .
+   git commit -m "release: d3Ck's OneStepHidden v1.0.0"
+   git remote add origin https://github.com/OWNER/REPO.git
+   git push -u origin main
+   ```
+
+3. 打开仓库 **Settings → Actions → General → Workflow permissions**，允许 **Read and write permissions**。工作流已声明 `permissions: contents: write`，但仍需仓库允许该权限，否则不能创建 Release 或推送元数据分支。
+4. 建议在第一次发版前打开 **Settings → General → Releases → Enable release immutability**。工作流会先创建 draft、上传 ZIP 和 `.sha256`，最后才 publish，顺序兼容不可变发布；发布后的资产不要替换，修错只能发更高的 `versionCode`。
+5. `release-meta` 分支不在首次上传内容里，由第一次 Release 工作流自动创建/更新，不要删除它。
+
+### 每次发新版本
+
+1. 修改 `src/module.prop`：`version=v1.0.1`（示例）并把 `versionCode` 增大。当前是 `10000`，以后每次发布必须更大，不能重复或回退。版本号只接受 `v数字.数字.数字`。
+2. 在 `CHANGELOG.md` 顶部添加同名的二级标题小节，例如 `## v1.0.1 — 2026-01-01`，下面写本版变更。tag 必须和 `module.prop` 的 `version` 完全一致；Release 说明会取这个 tag 对应的小节。
+3. 提交并推送到 `main`，然后打 tag 并推送：
+
+   ```sh
+   git add src/module.prop CHANGELOG.md
+   git commit -m "release: v1.0.1"
+   git push origin main
+   git tag v1.0.1
+   git push origin v1.0.1
+   ```
+
+推送 `v*` tag 后，[release.yml](.github/workflows/release.yml) 会自动：
+
+1. 用真实仓库 `OWNER/REPO` 构建 `dist/OneStepHidden-<tag>.zip`，并在 ZIP 的 `module.prop` 中注入 `updateJson`。
+2. 跑完整测试（包、Release 元数据、选型单测、模拟安装/首启流程）；任一失败都不会发版。
+3. 生成 `update.json` 与只包含当前版本内容的 Release 说明。
+4. `gh release create --draft` → 上传 ZIP 和 `.sha256` → `gh release edit --draft=false --latest`。每个 Release 只有一个 `.zip` 资产。
+5. 发布成功后更新滚动分支 `release-meta` 中的 `update.json`。
+
+发布后的 Release 资产示例：`OneStepHidden-v1.0.1.zip`、`OneStepHidden-v1.0.1.zip.sha256`。更新检查文件位于：
+
+```text
+https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json
+```
+
+`update.json` 内容示例：
+
+```json
+{
+  "version": "v1.0.1",
+  "versionCode": 10001,
+  "zipUrl": "https://github.com/OWNER/REPO/releases/download/v1.0.1/OneStepHidden-v1.0.1.zip",
+  "changelog": "https://raw.githubusercontent.com/OWNER/REPO/v1.0.1/CHANGELOG.md"
+}
+```
+
+Release ZIP 里的 `module.prop` 会带上 `updateJson=https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json`，已安装用户可在 KernelSU 管理器里检查更新。`changelog` 指向该 tag 自带的 `CHANGELOG.md`，所以历史版本说明不会随之后提交变化。
+
+本地想提前验证「带更新源」的包时：
+
+```powershell
+python build.py --repo OWNER/REPO
+python tests\test_release.py
+```
+
+本地不带 `--repo` 的构建不会写入假地址，而是省略 `updateJson`；这种本地包不能作为正式 Release 资产（`scripts/release_meta.py` 会拒绝它）。工作流会自动传真实 `GITHUB_REPOSITORY`，不需要手工修改 `module.prop` 里的仓库地址。
+
+### 云更新的边界（本轮未实现模块内自更新）
+
+上面的脚手架走的是 **KernelSU 管理器原生更新**路线：已安装模块的 `module.prop` 带 `updateJson`，管理器自行对比 `versionCode`、显示更新并下载 Release ZIP。模块脚本本身不联网检查 OneStepHidden 新版本，也不从 GitHub 拉取子模块载荷；PIF 的 `autopif` 只更新它自己的机型模板。
+
+如果以后要落地「模块内部主动云更新」（例如在安装器或 action 按钮里请求 GitHub latest、下载、按当前已安装子集更新），需要先确定真实仓库和触发方式，再实现这些环节：发布时同时产出版本/SHA-256 清单；模块用固定 GitHub 仓库 URL 拉取清单和 ZIP；下载到临时目录、校验 SHA-256 后调用 `ksud module install`；更新时仍只更新已安装子集（FuseHide 排除、伪回锁保护保留），任何下载/校验失败都回退本包离线载荷。**当前代码没有写这部分联网自更新，等你确认仓库后再做。**
+
+## 开发、构建与测试
+
+目录结构：
+
+```text
+OneKeyHidden/
+├─ build.py                    # 校验载荷并生成可刷 ZIP（可用 --repo 注入 updateJson）
+├─ README.md
+├─ CHANGELOG.md                 # 每个版本一节，同时作为 Release 说明来源
+├─ .github/workflows/release.yml # tag → 构建/测试 → draft 上传 → publish → 更新 update.json
+├─ scripts/release_meta.py      # 生成 update.json、校验 ZIP 与 tag、提取当前版本说明
+├─ scripts/prepare_printx_payload.py # 从原始 Printx 包重打包出非交互载荷并固定源哈希
+├─ src/
+│  ├─ module.prop
+│  ├─ customize.sh              # 预检、按序调用 ksud、写配置
+│  ├─ post-fs-data.sh           # FuseHide 首启快照
+│  ├─ service.sh                # 启动 PIF 后台任务；BL 回锁保护时直接跳过
+│  ├─ uninstall.sh
+│  ├─ bin/common.sh             # 条件检测、KMI/内核、校验、通用函数
+│  ├─ bin/fusehide.sh           # FuseHide SharedPreferences/权限/SELinux
+│  ├─ bin/pif-setup.sh          # PIF 联网、重试、验证
+│  └─ assets/                   # FuseHide 两份配置模板
+├─ payload/
+│  ├─ SHA256SUMS
+│  ├─ 01-zygisksu.zip … 09-hybrid_mount.zip
+│  ├─ 06-printx_rubbish.zip     # Printx_Rubbish 非交互重打包
+│  ├─ pathmask/                 # 8 个 KMI 版本
+│  └─ keybox.xml
+├─ tests/
+│  ├─ test_selection.sh
+│  ├─ test_install.sh
+│  ├─ test_package.py
+│  └─ test_release.py
+└─ dist/                        # 可刷 ZIP 及 .sha256
+```
+
+构建命令（在 `OneKeyHidden` 目录）：
+
+```powershell
+python build.py
+python tests\test_package.py
+python tests\test_release.py
+```
+
+或使用当前环境自带的 Python。Linux/Git Bash 下：
+
+```sh
+bash tests/test_selection.sh
+bash tests/test_install.sh
+```
+
+`test_package.py` 默认**不重建**产物，而是直接检查 `dist/` 与当前 `src/`、`README.md` 是否逐字节一致，避免陈旧 ZIP 蒙混过关；需要临时重建设置时可加 `--rebuild`。`test_release.py` 用临时目录测试带仓库与不带仓库两种构建、`update.json`、版本说明提取、tag 匹配、校验和篡改拒绝等。其余测试覆盖：厂商/联发科判定、BL 原始 bootconfig/cmdline 优先与 ro.boot 回退、BL 隐藏类模块识别（PIF/TEESim 不算专门 BL 隐藏模块、禁用的 Shamiko 不算）、临时 Root/伪回锁在全新安装与更新模式下均跳过 TEESim/PIF/PathMask、更新模式只更新已安装子集、不新增缺失模块、FuseHide 排除、配置不重写、旧挂载变体不切换、禁用标记保留、无匹配 KMI 载荷时保留旧 PathMask、Printx_Rubbish 始终安装且原交互安装器被移除、KMI 解析、内核阈值边界、属性文件编辑、18 个载荷的 SHA-256、条件开关、安装顺序、子模块失败的 fail-fast、FuseHide 快照内容与一次性标记（含 BL 跳过时仍生效）、PIF 首次成功/前两次失败后成功/全部失败/联网探测超时仍继续、`spoofVendingSdk=true` 与 `spoofVendingBuild=false`、`service.sh` 后台启动与跳过、卸载只清理自身状态，以及最终 ZIP 的 CRC/路径/源码一致性/嵌套载荷校验。
+
+## 已验证与未验证
+
+- 已在本机对照随附 2026-12-18 各原始 ZIP 的安装脚本、服务脚本和源码核实配置路径/字段：Zygisk Next WebUI 的读取逻辑、TEESimulator-RS 的 `soter_*` 标志、PIF 的 `autopif.sh`/`pif.prop`/`zygisk.cpp`、FuseHide 的 `HideConfigStore.kt`/`HideConfig.kt`/`core/state.hpp`，以及 KernelSU 的 `ksud module install` 流程。
+- 已在 Windows Git Bash 上用假的 `ksud`、`getprop`、`uname`、`chown`、`chcon`、`restorecon` 和假 `/data` 跑通完整编排与失败分支；真实载荷仍参与校验和解包。
+- Release 脚手架与 `update.json` 生成已在本机模拟仓库 `ExampleOwner/OneStepHidden` 测试；**尚未在真实 GitHub 上触发 Actions、创建 tag 或发布 Release**，首次上传后请先在 Actions 页确认运行环境和 `gh` 发布步骤。
+- **没有连接真实 Android 设备做刷入/重启实测。** 真机上 HMA-OSS 的 `pm install`、NoMount 的内核 LKM 加载、PIF 访问官网的实时结果以及不同 ROM 的 MediaProvider SELinux 行为可能各有差异；首次真机使用请保留日志，并确保有可恢复的 boot 镜像。

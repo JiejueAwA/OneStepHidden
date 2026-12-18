@@ -1,0 +1,574 @@
+#!/system/bin/sh
+# OneKeyHidden installer. KernelSU sources this file while installing the module
+# from the manager, with BOOTMODE=true and the active modules_update directory
+# available. Child modules are installed in the requested order via ksud.
+
+OKH_HOME=${MODPATH:-}
+if [ -z "$OKH_HOME" ] || [ ! -f "$OKH_HOME/module.prop" ]; then
+    echo "! OneStepHidden: MODPATH is not available" >&2
+    exit 1
+fi
+
+. "$OKH_HOME/bin/common.sh"
+. "$OKH_HOME/bin/fusehide.sh"
+
+# Update mode is decided from the modules that were active before this install
+# started. Keeping the three baseline modules is the marker of an existing
+# installation; a previous OneStepHidden state marker is not required.
+UPDATE_MODE=0
+if okh_module_installed zygisksu && okh_module_installed hma_oss_zygisk && okh_module_installed hma-uidfake; then
+    UPDATE_MODE=1
+fi
+
+if [ -n "${OKH_STATE_DIR:-}" ] && [ "$OKH_STATE_DIR" != "/" ]; then
+    mkdir -p "$OKH_STATE_DIR" || {
+        ui_print "! OneStepHidden: 无法创建状态目录 $OKH_STATE_DIR"
+        abort "! 无法创建状态目录"
+    }
+    if [ -f "$OKH_STATE_DIR/install.log" ]; then
+        mv -f "$OKH_STATE_DIR/install.log" "$OKH_STATE_DIR/install.log.prev" 2>/dev/null
+    fi
+    rm -f "$OKH_STATE_DIR/.stage.out" 2>/dev/null
+    if [ "$UPDATE_MODE" = "0" ]; then
+        rm -f "$OKH_STATE_DIR/install.complete" "$OKH_STATE_DIR/selection.env" \
+            "$OKH_STATE_DIR/fusehide_configured" "$OKH_STATE_DIR/pif_configured" \
+            "$OKH_STATE_DIR/pif.failed" "$OKH_STATE_DIR/attestation_skipped" \
+            "$OKH_STATE_DIR/update_only" 2>/dev/null
+    fi
+    : > "$OKH_STATE_DIR/install.log"
+fi
+
+okh_emit "=================================================="
+okh_emit " d3Ck's OneStepHidden v1.0.0"
+okh_emit " KernelSU/SukiSU one-click install & configuration"
+okh_emit "=================================================="
+
+# ---------------------------------------------------------------------------
+# Preflight: check the environment and select every payload before changing
+# any existing module. Unsupported devices fail here, not half-way through.
+# ---------------------------------------------------------------------------
+[ "${KSU:-}" = "true" ] || okh_fatal "仅支持 KernelSU / SukiSU（未检测到 KSU 环境）"
+[ "${ARCH:-}" = "arm64" ] || okh_fatal "仅支持 arm64（当前 ARCH=${ARCH:-unknown}，TEESimulator 包只有 arm64）"
+[ "${BOOTMODE:-false}" = "true" ] || okh_fatal "请从 KernelSU / SukiSU 管理器安装，不支持 recovery"
+
+case "${API:-}" in
+    ''|*[!0-9]*) okh_fatal "无法读取 Android API 版本" ;;
+esac
+[ "$API" -ge 31 ] || okh_fatal "需要 Android 12+（API 31+），当前 API=$API（FuseHide 的最低要求）"
+
+case "${KSU_KERNEL_VER_CODE:-}" in
+    ''|*[!0-9]*) okh_fatal "无法读取 KernelSU 内核版本号" ;;
+esac
+case "${KSU_VER_CODE:-}" in
+    ''|*[!0-9]*) okh_fatal "无法读取 KernelSU 管理器版本号" ;;
+esac
+[ "$KSU_KERNEL_VER_CODE" -ge 10940 ] || okh_fatal "KernelSU 内核版本过旧（需要 >= 10940，当前 $KSU_KERNEL_VER_CODE）"
+[ "$KSU_VER_CODE" -ge 11575 ] || okh_fatal "KernelSU 管理器版本过旧（需要 >= 11575，当前 $KSU_VER_CODE）"
+[ "$(okh_getprop sys.boot_completed)" = "1" ] || okh_fatal "Android 尚未完成开机，无法安全调用 ksud 安装子模块"
+
+for _okh_tool in getprop uname awk sed grep head tr mkdir cp mv chmod unzip; do
+    command -v "$_okh_tool" >/dev/null 2>&1 || okh_fatal "缺少系统工具: $_okh_tool"
+done
+if ! command -v sha256sum >/dev/null 2>&1 && ! command -v busybox >/dev/null 2>&1; then
+    okh_fatal "缺少 SHA-256 校验工具（sha256sum 或 busybox）"
+fi
+
+okh_emit ""
+okh_emit "- 校验内置载荷（SHA-256）..."
+okh_verify_all_payloads || okh_fatal "内置载荷校验失败；请重新复制完整的 OneStepHidden ZIP 后再安装"
+okh_emit "- 内置载荷校验通过"
+
+KSUD=${KSUD_BIN:-}
+if [ -z "$KSUD" ] || [ ! -x "$KSUD" ]; then
+    KSUD=""
+    for _okh_candidate in "$OKH_ADB_DIR/ksud" "$OKH_ADB_DIR/ksu/bin/ksud"; do
+        if [ -x "$_okh_candidate" ]; then
+            KSUD="$_okh_candidate"
+            break
+        fi
+    done
+fi
+if [ -z "$KSUD" ]; then
+    KSUD=$(command -v ksud 2>/dev/null || true)
+fi
+[ -n "$KSUD" ] || okh_fatal "找不到 ksud，可用 KSUD_BIN 在 /data/adb/onekeyhidden.conf 中指定"
+okh_emit "- ksud: $KSUD"
+
+_okh_uname=$(uname -r | tr -d '\r')
+_okh_kernel_mm=$(okh_kernel_major_minor "$_okh_uname")
+[ -n "$_okh_kernel_mm" ] || okh_fatal "无法解析内核版本: $_okh_uname"
+
+_okh_manuf=$(okh_getprop ro.product.manufacturer)
+_okh_brand=$(okh_getprop ro.product.brand)
+_okh_android_release=$(okh_getprop ro.build.version.release)
+[ -n "$_okh_manuf" ] || _okh_manuf=$(okh_getprop ro.product.vendor.manufacturer)
+[ -n "$_okh_brand" ] || _okh_brand=$(okh_getprop ro.product.vendor.brand)
+
+if okh_is_xiaomi_redmi_device; then IS_XIAOMI_REDMI=1; else IS_XIAOMI_REDMI=0; fi
+if okh_is_mediatek_device; then IS_MEDIATEK=1; else IS_MEDIATEK=0; fi
+if okh_should_install_pathmask; then VENDOR_ELIGIBLE=1; else VENDOR_ELIGIBLE=0; fi
+
+# Temporary-root and fake-relock setups report a locked bootloader while
+# KernelSU is active and no dedicated BL-hiding module is enabled. Raw boot
+# state (bootconfig/cmdline) is preferred over ro.boot props so PIF's prop
+# spoofing on a normal unlocked device is not misclassified.
+BL_STATE=$(okh_bootloader_state)
+BL_HIDING_MODULE=$(okh_find_bl_hiding_module) || BL_HIDING_MODULE=""
+[ -n "$BL_HIDING_MODULE" ] || BL_HIDING_MODULE="none"
+if [ "$BL_STATE" = "locked" ] && [ "$BL_HIDING_MODULE" = "none" ]; then
+    SKIP_ATTESTATION=1
+else
+    SKIP_ATTESTATION=0
+fi
+
+if [ "$SKIP_ATTESTATION" = "1" ]; then
+    PIF_GATE=0
+    TEESIM_GATE=0
+    PATHMASK_GATE=0
+    SOTER_ENABLED=0
+else
+    PIF_GATE=1
+    TEESIM_GATE=1
+    PATHMASK_GATE=$VENDOR_ELIGIBLE
+    SOTER_ENABLED=$VENDOR_ELIGIBLE
+fi
+
+# Action flags. In update mode every candidate must already be installed and
+# must also be present in this package (otherwise ksud cannot update it).
+# FuseHide is intentionally never an update candidate.
+UPDATE_ZYGISKSU=0
+UPDATE_HMAOSS=0
+UPDATE_HMAUID=0
+UPDATE_PRINTX=0
+UPDATE_MOUNT=0
+if [ "$UPDATE_MODE" = "1" ]; then
+    PIF_REQUIRED=0
+    TEESIM_REQUIRED=0
+    PATHMASK_REQUIRED=0
+    if okh_module_installed zygisksu && [ -f "$OKH_HOME/payload/01-zygisksu.zip" ]; then UPDATE_ZYGISKSU=1; fi
+    if okh_module_installed hma_oss_zygisk && [ -f "$OKH_HOME/payload/02-hma_oss_zygisk.zip" ]; then UPDATE_HMAOSS=1; fi
+    if okh_module_installed hma-uidfake && [ -f "$OKH_HOME/payload/03-hma_uidfake.zip" ]; then UPDATE_HMAUID=1; fi
+    if okh_module_installed Printx_Rubbish && [ -f "$OKH_HOME/payload/06-printx_rubbish.zip" ]; then UPDATE_PRINTX=1; fi
+    if [ "$PIF_GATE" = "1" ] && okh_module_installed playintegrityfix && [ -f "$OKH_HOME/payload/04-playintegrityfix.zip" ]; then PIF_REQUIRED=1; fi
+    if [ "$TEESIM_GATE" = "1" ] && okh_module_installed tricky_store && [ -f "$OKH_HOME/payload/05-tricky_store.zip" ]; then TEESIM_REQUIRED=1; fi
+    if [ "$PATHMASK_GATE" = "1" ] && okh_module_installed pathmask; then PATHMASK_REQUIRED=1; fi
+else
+    UPDATE_ZYGISKSU=1
+    UPDATE_HMAOSS=1
+    UPDATE_HMAUID=1
+    UPDATE_PRINTX=1
+    PIF_REQUIRED=$PIF_GATE
+    TEESIM_REQUIRED=$TEESIM_GATE
+    PATHMASK_REQUIRED=$PATHMASK_GATE
+fi
+
+printf '%s\n' "$NOMOUNT_MIN_KERNEL" | grep -Eq '^[0-9]+\.[0-9]+$' \
+    || okh_fatal "NOMOUNT_MIN_KERNEL 格式应为 主版本.次版本（当前 $NOMOUNT_MIN_KERNEL）"
+_okh_mount=$(okh_mount_for_kernel "$_okh_uname" "$NOMOUNT_MIN_KERNEL") \
+    || okh_fatal "无法比较内核版本 $_okh_uname 与分界 $NOMOUNT_MIN_KERNEL"
+MOUNT_ID=""
+MOUNT_REL=""
+MOUNT_LABEL=""
+if [ "$UPDATE_MODE" = "1" ]; then
+    # Keep whichever mount metamodule is already installed; never switch the
+    # provider or add the alternative in update mode.
+    if [ "$_okh_mount" = "nomount" ] && okh_module_installed nomount && [ -f "$OKH_HOME/payload/08-nomount.zip" ]; then
+        MOUNT_ID=nomount
+        MOUNT_REL=payload/08-nomount.zip
+        MOUNT_LABEL="NoMount"
+    elif [ "$_okh_mount" = "hybrid_mount" ] && okh_module_installed hybrid_mount && [ -f "$OKH_HOME/payload/09-hybrid_mount.zip" ]; then
+        MOUNT_ID=hybrid_mount
+        MOUNT_REL=payload/09-hybrid_mount.zip
+        MOUNT_LABEL="Hybrid Mount"
+    elif okh_module_installed nomount && [ -f "$OKH_HOME/payload/08-nomount.zip" ]; then
+        MOUNT_ID=nomount
+        MOUNT_REL=payload/08-nomount.zip
+        MOUNT_LABEL="NoMount"
+    elif okh_module_installed hybrid_mount && [ -f "$OKH_HOME/payload/09-hybrid_mount.zip" ]; then
+        MOUNT_ID=hybrid_mount
+        MOUNT_REL=payload/09-hybrid_mount.zip
+        MOUNT_LABEL="Hybrid Mount"
+    fi
+    if [ -n "$MOUNT_ID" ]; then UPDATE_MOUNT=1; fi
+else
+    if [ "$_okh_mount" = "nomount" ]; then
+        MOUNT_ID=nomount
+        MOUNT_REL=payload/08-nomount.zip
+        MOUNT_LABEL="NoMount"
+    else
+        MOUNT_ID=hybrid_mount
+        MOUNT_REL=payload/09-hybrid_mount.zip
+        MOUNT_LABEL="Hybrid Mount"
+    fi
+    UPDATE_MOUNT=1
+fi
+
+PATHMASK_KMI=""
+PATHMASK_REL=""
+if [ "$PATHMASK_REQUIRED" = "1" ]; then
+    _okh_kmi_candidate=$(okh_detect_kmi) || _okh_kmi_candidate=""
+    _okh_kmi_rel=""
+    if [ -n "$_okh_kmi_candidate" ]; then
+        _okh_kmi_rel="payload/pathmask/${_okh_kmi_candidate}_pathmask-ksu.zip"
+    fi
+    if [ -n "$_okh_kmi_candidate" ] && [ -f "$OKH_HOME/$_okh_kmi_rel" ]; then
+        PATHMASK_KMI=$_okh_kmi_candidate
+        PATHMASK_REL=$_okh_kmi_rel
+    elif [ "$UPDATE_MODE" = "1" ]; then
+        # A newer package may ship a different KMI matrix. An update must not
+        # fail the whole subset just because this one payload cannot be matched.
+        okh_emit "! 当前更新包不含本机匹配 KMI 的 PathMask 载荷，保持原已安装版本不变"
+        okh_log "update mode: no matching PathMask KMI payload; keeping installed version"
+        PATHMASK_REQUIRED=0
+    elif [ -z "$_okh_kmi_candidate" ]; then
+        okh_fatal "无法识别受支持的 KMI（uname=$(uname -r)，Android=$_okh_android_release）"
+    else
+        _okh_available=$(ls "$OKH_HOME/payload/pathmask" 2>/dev/null | sed -n 's/_pathmask-ksu\.zip$//p' | tr '\n' ' ')
+        okh_fatal "内置 PathMask 没有匹配 KMI ${_okh_kmi_candidate} 的版本（支持: $_okh_available）"
+    fi
+fi
+
+okh_emit ""
+if [ "$UPDATE_MODE" = "1" ]; then
+    okh_emit "- 模式: 更新模式（zygisksu + hma_oss_zygisk + hma-uidfake 均已安装）"
+    okh_emit "- 策略: 只更新当前已安装且新包包含的模块；不新增缺失模块；不改写配置；FuseHide 不更新"
+else
+    okh_emit "- 模式: 全新安装/补装"
+fi
+okh_emit "- 内核: $_okh_uname (KMI=${PATHMASK_KMI:-不执行 PathMask 更新/安装})"
+okh_emit "- 厂商/品牌: ${_okh_manuf:-unknown} / ${_okh_brand:-unknown}"
+okh_emit "- 小米/红米=$IS_XIAOMI_REDMI  联发科=$IS_MEDIATEK"
+okh_emit "- BL 状态=$BL_STATE  BL 隐藏类模块=$BL_HIDING_MODULE"
+if [ "$SKIP_ATTESTATION" = "1" ]; then
+    okh_emit "! BL 显示回锁且没有已启用的 BL 隐藏类模块：按临时 Root / 伪回锁处理"
+    okh_emit "! 跳过 TEESimulator、Play Integrity Fix、PathMask 的安装/更新以及它们的全部配置"
+elif [ "$UPDATE_MODE" = "1" ]; then
+    okh_emit "- PathMask: $([ "$PATHMASK_REQUIRED" = "1" ] && printf '更新 %s（原已安装）' "$PATHMASK_KMI" || printf '跳过（未安装或厂商条件不满足）')"
+    okh_emit "- TEESimulator / PIF: 仅更新已安装的模块包；不改写 keybox、Soter 或 pif.prop"
+else
+    okh_emit "- PathMask: $([ "$PATHMASK_REQUIRED" = "1" ] && printf '安装 %s' "$PATHMASK_KMI" || printf '跳过（厂商条件不满足）')"
+    okh_emit "- TEESimulator Soter 兼容/证书链: $([ "$SOTER_ENABLED" = "1" ] && printf '开启' || printf '关闭（厂商条件不满足）')"
+fi
+if [ "$UPDATE_MODE" = "1" ]; then
+    if [ "$UPDATE_MOUNT" = "1" ]; then
+        okh_emit "- 挂载元模块: 更新原已安装的 $MOUNT_LABEL（不切换到另一套元模块）"
+    else
+        okh_emit "- 挂载元模块: 跳过（未检测到已安装的 NoMount / Hybrid Mount；更新模式不新增）"
+    fi
+else
+    okh_emit "- 挂载元模块: $MOUNT_LABEL（内核 >= $NOMOUNT_MIN_KERNEL 用 NoMount，否则 Hybrid Mount）"
+fi
+
+{
+    printf 'INSTALL_MODE=%s\n' "$([ "$UPDATE_MODE" = "1" ] && printf 'update' || printf 'fresh')"
+    printf 'UPDATE_MODE=%s\n' "$UPDATE_MODE"
+    printf 'KERNEL_RELEASE=%s\n' "$_okh_uname"
+    printf 'KERNEL_MAJOR_MINOR=%s\n' "$_okh_kernel_mm"
+    printf 'ANDROID_RELEASE=%s\n' "$_okh_android_release"
+    printf 'MANUFACTURER=%s\n' "$_okh_manuf"
+    printf 'BRAND=%s\n' "$_okh_brand"
+    printf 'IS_XIAOMI_REDMI=%s\n' "$IS_XIAOMI_REDMI"
+    printf 'IS_MEDIATEK=%s\n' "$IS_MEDIATEK"
+    printf 'VENDOR_ELIGIBLE=%s\n' "$VENDOR_ELIGIBLE"
+    printf 'BL_STATE=%s\n' "$BL_STATE"
+    printf 'BL_HIDING_MODULE=%s\n' "$BL_HIDING_MODULE"
+    printf 'SKIP_ATTESTATION=%s\n' "$SKIP_ATTESTATION"
+    printf 'PIF_GATE=%s\n' "$PIF_GATE"
+    printf 'TEESIM_GATE=%s\n' "$TEESIM_GATE"
+    printf 'PATHMASK_GATE=%s\n' "$PATHMASK_GATE"
+    printf 'UPDATE_ZYGISKSU=%s\n' "$UPDATE_ZYGISKSU"
+    printf 'UPDATE_HMAOSS=%s\n' "$UPDATE_HMAOSS"
+    printf 'UPDATE_HMAUID=%s\n' "$UPDATE_HMAUID"
+    printf 'UPDATE_FUSEHIDE=0\n'
+    printf 'UPDATE_PRINTX=%s\n' "$UPDATE_PRINTX"
+    printf 'UPDATE_MOUNT=%s\n' "$UPDATE_MOUNT"
+    printf 'TEESIM_REQUIRED=%s\n' "$TEESIM_REQUIRED"
+    printf 'PIF_REQUIRED=%s\n' "$PIF_REQUIRED"
+    printf 'PATHMASK_REQUIRED=%s\n' "$PATHMASK_REQUIRED"
+    printf 'PATHMASK_KMI=%s\n' "$PATHMASK_KMI"
+    printf 'SOTER_ENABLED=%s\n' "$SOTER_ENABLED"
+    printf 'NOMOUNT_MIN_KERNEL=%s\n' "$NOMOUNT_MIN_KERNEL"
+    printf 'MOUNT_DEFAULT_SELECTION=%s\n' "$_okh_mount"
+    printf 'MOUNT_SELECTION=%s\n' "${MOUNT_ID:-none}"
+    printf 'KSU_VER_CODE=%s\n' "$KSU_VER_CODE"
+    printf 'KSU_KERNEL_VER_CODE=%s\n' "$KSU_KERNEL_VER_CODE"
+} > "$OKH_STATE_DIR/selection.env" 2>/dev/null || okh_log "could not write selection.env"
+
+if [ "$SKIP_ATTESTATION" = "1" ]; then
+    printf 'reason=no-active-bl-hiding-module-and-locked-state\nbl_state=%s\n' "$BL_STATE" > "$OKH_STATE_DIR/attestation_skipped"
+else
+    rm -f "$OKH_STATE_DIR/attestation_skipped" 2>/dev/null
+fi
+
+if [ "$UPDATE_MODE" = "1" ]; then
+    printf 'mode=update\nreason=three-baseline-modules-already-installed\n' > "$OKH_STATE_DIR/update_only"
+    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_HMAUID + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_MOUNT))
+else
+    rm -f "$OKH_STATE_DIR/update_only" 2>/dev/null
+    # Fresh mode: ZN + two HMA modules + FuseHide + Printx + mount (6), plus
+    # PIF, TEESimulator and PathMask when their gates allow.
+    OKH_TOTAL_STEPS=$((6 + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
+fi
+OKH_STEP=0
+
+okh_begin_step() {
+    OKH_STEP=$((OKH_STEP + 1))
+    okh_emit ""
+    okh_emit "-> [$OKH_STEP/$OKH_TOTAL_STEPS] $1"
+}
+
+okh_install_one() {
+    _okh_id=$1
+    _okh_rel=$2
+    _okh_label=$3
+    _okh_zip="$OKH_HOME/$_okh_rel"
+    [ -f "$_okh_zip" ] || okh_fatal "缺少安装包: $_okh_rel"
+
+    _okh_was_disabled=0
+    if [ "$UPDATE_MODE" = "1" ] && [ -e "$OKH_MODULES_DIR/$_okh_id/disable" ]; then
+        _okh_was_disabled=1
+    fi
+
+    _okh_out="$OKH_STATE_DIR/.stage.out"
+    : > "$_okh_out" 2>/dev/null || okh_fatal "无法写入安装日志 $_okh_out"
+    "$KSUD" module install "$_okh_zip" > "$_okh_out" 2>&1
+    _okh_rc=$?
+
+    while IFS= read -r _okh_line || [ -n "$_okh_line" ]; do
+        okh_emit "   $_okh_line"
+    done < "$_okh_out"
+    rm -f "$_okh_out"
+
+    [ "$_okh_rc" -eq 0 ] || okh_fatal "$_okh_label $_okh_action失败（ksud 返回码 $_okh_rc）；已安装的模块不会被自动卸载，请保留日志排查"
+    if [ ! -f "$OKH_MODULES_UPDATE_DIR/$_okh_id/module.prop" ] && [ ! -f "$OKH_MODULES_DIR/$_okh_id/module.prop" ]; then
+        okh_fatal "$_okh_label $_okh_action后未找到模块目录 $_okh_id"
+    fi
+    # ksud removes the active disable marker while updating; restore it so an
+    # update does not silently re-enable a module the user had disabled.
+    if [ "$_okh_was_disabled" = "1" ] && [ -d "$OKH_MODULES_DIR/$_okh_id" ]; then
+        : > "$OKH_MODULES_DIR/$_okh_id/disable"
+        okh_emit "  保持 $_okh_id 原有的禁用状态"
+    fi
+    okh_emit "- $_okh_label ($_okh_id) $_okh_action成功"
+    if [ "$UPDATE_MODE" = "1" ]; then
+        okh_log "updated $_okh_id from $_okh_rel"
+    else
+        okh_log "installed $_okh_id from $_okh_rel"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# Fresh install: fixed order requested by the user. Update mode: same order,
+# but only already-installed modules are updated; FuseHide is never updated.
+# ---------------------------------------------------------------------------
+if [ "$UPDATE_MODE" = "1" ]; then _okh_action="更新"; else _okh_action="安装"; fi
+
+if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_ZYGISKSU" = "1" ]; then
+    okh_begin_step "$_okh_action Zygisk Next"
+    okh_install_one zygisksu payload/01-zygisksu.zip "Zygisk Next"
+else
+    okh_emit "- 跳过更新 Zygisk Next（当前未安装）"
+fi
+
+if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_HMAOSS" = "1" ]; then
+    okh_begin_step "$_okh_action HMA 两件套：HMA-OSS Zygisk"
+    okh_install_one hma_oss_zygisk payload/02-hma_oss_zygisk.zip "HMA-OSS Zygisk"
+else
+    okh_emit "- 跳过更新 HMA-OSS Zygisk（当前未安装）"
+fi
+
+if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_HMAUID" = "1" ]; then
+    okh_begin_step "$_okh_action HMA 两件套：HMA UID Fake"
+    okh_install_one hma-uidfake payload/03-hma_uidfake.zip "HMA UID Fake"
+else
+    okh_emit "- 跳过更新 HMA UID Fake（当前未安装）"
+fi
+
+if [ "$PIF_REQUIRED" = "1" ]; then
+    okh_begin_step "$_okh_action Play Integrity Fix"
+    okh_install_one playintegrityfix payload/04-playintegrityfix.zip "Play Integrity Fix"
+elif [ "$UPDATE_MODE" = "1" ]; then
+    okh_emit ""
+    okh_emit "- 跳过更新 Play Integrity Fix（未安装，或 BL 回锁保护）"
+    okh_log "skipped PIF update (not installed or BL relock guard)"
+else
+    okh_emit ""
+    okh_emit "- 跳过安装 Play Integrity Fix（BL 回锁保护）"
+    okh_log "skipped playintegrityfix due to BL relock guard"
+fi
+
+if [ "$TEESIM_REQUIRED" = "1" ]; then
+    okh_begin_step "$_okh_action TEESimulator-RS"
+    okh_install_one tricky_store payload/05-tricky_store.zip "TEESimulator-RS"
+elif [ "$UPDATE_MODE" = "1" ]; then
+    okh_emit "- 跳过更新 TEESimulator-RS（未安装，或 BL 回锁保护）"
+    okh_log "skipped TEESimulator update (not installed or BL relock guard)"
+else
+    okh_emit "- 跳过安装 TEESimulator-RS（BL 回锁保护）"
+    okh_log "skipped tricky_store due to BL relock guard"
+fi
+
+if [ "$PATHMASK_REQUIRED" = "1" ]; then
+    okh_begin_step "$_okh_action PathMask ($PATHMASK_KMI)"
+    okh_install_one pathmask "$PATHMASK_REL" "PathMask"
+elif [ "$UPDATE_MODE" = "1" ]; then
+    okh_emit "- 跳过更新 PathMask（未安装、厂商条件不满足或 BL 回锁保护）"
+    okh_log "skipped PathMask update"
+elif [ "$SKIP_ATTESTATION" = "1" ]; then
+    okh_emit "- 跳过 PathMask（BL 回锁保护）"
+    okh_log "skipped pathmask due to BL relock guard"
+fi
+
+if [ "$UPDATE_MODE" = "1" ]; then
+    okh_emit "- 更新模式按约定排除 FuseHide：不更新其模块包，也不改写其配置"
+    okh_log "update mode: FuseHide excluded"
+else
+    okh_begin_step "安装 FuseHide"
+    okh_install_one zygisk_fusehide payload/07-zygisk_fusehide.zip "Zygisk - FuseHide"
+fi
+
+if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_PRINTX" = "1" ]; then
+    okh_begin_step "$_okh_action 路径清理模块（Printx_Rubbish）"
+    okh_install_one Printx_Rubbish payload/06-printx_rubbish.zip "路径清理 Printx_Rubbish"
+else
+    okh_emit "- 跳过路径清理模块 Printx_Rubbish（当前未安装；更新模式不新增）"
+fi
+
+if [ "$UPDATE_MOUNT" = "1" ]; then
+    okh_begin_step "$_okh_action 挂载元模块：$MOUNT_LABEL"
+    okh_install_one "$MOUNT_ID" "$MOUNT_REL" "$MOUNT_LABEL"
+else
+    okh_emit "- 跳过挂载元模块（未检测到已安装的 NoMount / Hybrid Mount；更新模式不新增）"
+fi
+
+if [ "$OKH_STEP" -ne "$OKH_TOTAL_STEPS" ]; then
+    okh_fatal "安装步骤计数异常（实际 $OKH_STEP，应为 $OKH_TOTAL_STEPS）"
+fi
+
+# ---------------------------------------------------------------------------
+# Configuration. Values and file names follow the bundled releases' own code.
+# ---------------------------------------------------------------------------
+if [ "$UPDATE_MODE" = "1" ]; then
+    okh_emit ""
+    okh_emit "== 更新模式：只替换模块包，不重写配置 =="
+    okh_emit "- 保留现有 Zygisk Next、TEESimulator、PIF、FuseHide 配置与原状态"
+    okh_emit "- 不写入 keybox、不重设 Soter、不改 pif.prop、不重写 FuseHide 快照"
+    okh_emit "- 不启动 PIF autopif，也不重新写入 FuseHide 首启配置"
+    okh_log "update mode: skipped all module configuration writes"
+else
+okh_emit ""
+okh_emit "== 配置模块 =="
+
+# Zygisk Next: memory_type=1 means anonymous memory. denylist_enforce accepts
+# 0/1/2 (disabled / enabled / just_umount); 2 is the "仅挂载还原" strategy.
+mkdir -p "$OKH_ZYGISK_DIR" || okh_fatal "无法创建 $OKH_ZYGISK_DIR"
+chmod 0700 "$OKH_ZYGISK_DIR" 2>/dev/null || true
+printf '1\n' > "$OKH_ZYGISK_DIR/memory_type" || okh_fatal "无法写入 Zygisk Next memory_type"
+printf '2\n' > "$OKH_ZYGISK_DIR/denylist_enforce" || okh_fatal "无法写入 Zygisk Next denylist_enforce"
+[ "$(cat "$OKH_ZYGISK_DIR/memory_type" 2>/dev/null)" = "1" ] || okh_fatal "Zygisk Next memory_type 写入校验失败"
+[ "$(cat "$OKH_ZYGISK_DIR/denylist_enforce" 2>/dev/null)" = "2" ] || okh_fatal "Zygisk Next denylist_enforce 写入校验失败"
+okh_emit "- Zygisk Next: memory_type=1（内存隐藏/匿名内存），denylist_enforce=2（仅挂载还原）"
+okh_log "configured zygisksu memory_type=1 denylist_enforce=2"
+
+# TEESimulator-RS: keybox and the Soter switches. In the BL-relock guard case
+# neither the module nor any of its files are touched.
+if [ "$TEESIM_REQUIRED" = "1" ]; then
+    mkdir -p "$OKH_TRICKY_DIR" || okh_fatal "无法创建 $OKH_TRICKY_DIR"
+    chmod 0700 "$OKH_TRICKY_DIR" 2>/dev/null || true
+    _okh_keybox_tmp="$OKH_TRICKY_DIR/.keybox.xml.okh.$$"
+    cat "$OKH_HOME/payload/keybox.xml" > "$_okh_keybox_tmp" || {
+        rm -f "$_okh_keybox_tmp"
+        okh_fatal "无法写入临时 keybox.xml"
+    }
+    chmod 0600 "$_okh_keybox_tmp" || { rm -f "$_okh_keybox_tmp"; okh_fatal "无法设置 keybox.xml 权限"; }
+    mv -f "$_okh_keybox_tmp" "$OKH_TRICKY_DIR/keybox.xml" || { rm -f "$_okh_keybox_tmp"; okh_fatal "无法替换 keybox.xml"; }
+    cmp -s "$OKH_HOME/payload/keybox.xml" "$OKH_TRICKY_DIR/keybox.xml" || okh_fatal "keybox.xml 复制校验失败"
+    okh_emit "- TEESimulator: keybox.xml -> $OKH_TRICKY_DIR/keybox.xml"
+
+    if [ "$SOTER_ENABLED" = "1" ]; then
+        printf '1\n' > "$OKH_TRICKY_DIR/soter_forge" || okh_fatal "无法打开 TEESimulator Soter 兼容性"
+        rm -f "$OKH_TRICKY_DIR/soter_forge_disabled" 2>/dev/null
+        printf '1\n' > "$OKH_TRICKY_DIR/soter_forge_toggle" || okh_fatal "无法写入 soter_forge_toggle"
+        printf 'on\n' > "$OKH_TRICKY_DIR/soter_certs" || okh_fatal "无法打开 TEESimulator Soter 证书链"
+        okh_emit "- TEESimulator: Soter 兼容性=开，Soter 证书链=开"
+        okh_log "configured tricky_store soter_forge=1 soter_certs=on"
+    else
+        # TEESimulator's Soter compatibility is ON by default when the disable marker
+        # is absent. Write the explicit OFF state on Xiaomi/Redmi/MediaTek so the
+        # user's condition is respected for both switches.
+        rm -f "$OKH_TRICKY_DIR/soter_forge" 2>/dev/null
+        printf '1\n' > "$OKH_TRICKY_DIR/soter_forge_disabled" || okh_fatal "无法写入 soter_forge_disabled"
+        printf '0\n' > "$OKH_TRICKY_DIR/soter_forge_toggle" || okh_fatal "无法写入 soter_forge_toggle"
+        printf 'off\n' > "$OKH_TRICKY_DIR/soter_certs" || okh_fatal "无法写入 soter_certs=off"
+        okh_emit "- TEESimulator: Soter 兼容性=关，Soter 证书链=关（小米/红米或联发科）"
+        okh_log "configured tricky_store soter_forge=0 soter_certs=off"
+    fi
+else
+    okh_emit "- TEESimulator: 已跳过安装；不修改 keybox.xml、Soter 开关或原有 TEESimulator 配置"
+    okh_log "skipped TEESimulator configuration due to BL relock guard"
+fi
+
+# PIF: seed /data/adb/pif.prop (its documented override) if there is no saved
+# one yet, then turn on spoofVendingSdk. autopif runs after first boot and
+# preserves this flag while replacing the fingerprint/model with the latest
+# random Canary template.
+if [ "$PIF_REQUIRED" = "1" ]; then
+    if [ ! -s "$OKH_PIF_PROP" ]; then
+        _okh_pif_template=$(okh_find_module_file playintegrityfix pif.prop) || _okh_pif_template=""
+        [ -n "$_okh_pif_template" ] || okh_fatal "找不到 PIF 的 pif.prop 模板"
+        cp "$_okh_pif_template" "$OKH_PIF_PROP.okh.tmp.$$" || okh_fatal "无法创建 pif.prop"
+        chmod 0600 "$OKH_PIF_PROP.okh.tmp.$$" 2>/dev/null || true
+        mv -f "$OKH_PIF_PROP.okh.tmp.$$" "$OKH_PIF_PROP" || okh_fatal "无法写入 $OKH_PIF_PROP"
+    fi
+    chmod 0600 "$OKH_PIF_PROP" 2>/dev/null || true
+    okh_set_prop_value "$OKH_PIF_PROP" spoofVendingSdk true || okh_fatal "无法设置 spoofVendingSdk=true"
+    grep -qx 'spoofVendingSdk=true' "$OKH_PIF_PROP" || okh_fatal "spoofVendingSdk 写入校验失败"
+    # PIF's zygisk.cpp uses `else if`: with spoofVendingBuild enabled it never
+    # calls doSpoofVending(), so Spoof Sdk would be a no-op. Turn the Build toggle
+    # off so the requested Spoof Sdk path is actually the one that runs.
+    okh_set_prop_value "$OKH_PIF_PROP" spoofVendingBuild false || okh_fatal "无法设置 spoofVendingBuild=false"
+    grep -qx 'spoofVendingBuild=false' "$OKH_PIF_PROP" || okh_fatal "spoofVendingBuild 写入校验失败"
+    okh_emit "- PIF: spoofVendingSdk=true，spoofVendingBuild=false（否则 Spoof Sdk 不生效）"
+    okh_log "configured pif.prop spoofVendingSdk=true spoofVendingBuild=false; latest template fetch pending first boot"
+else
+    okh_emit "- PIF: 已跳过安装；不修改 pif.prop，首次开机也不会启动 autopif"
+    okh_log "skipped PIF configuration due to BL relock guard"
+fi
+
+# FuseHide: pre-write where readable now; post-fs-data performs the authoritative
+# first-boot write before MediaProvider starts. The marker is intentionally not
+# written here.
+okh_emit "- FuseHide: 写入隐藏所有一级目录 + 隐藏公共存储卷根目录条目 的配置快照"
+if okh_configure_fusehide; then
+    okh_emit "  FuseHide 配置预写入成功；首次开机 post-fs-data 将再次确认"
+else
+    okh_log "FuseHide install-time prewrite had no usable target; first boot post-fs-data will retry"
+    okh_emit "  FuseHide 安装阶段未找到可用配置目标；首次开机 post-fs-data 会自动重试"
+fi
+fi
+
+printf 'completed=%s\n' "$(okh_now)" > "$OKH_STATE_DIR/install.complete"
+okh_emit ""
+okh_emit "=================================================="
+if [ "$UPDATE_MODE" = "1" ]; then
+    okh_emit " 模块更新完成，请重启设备。"
+    okh_emit " 本次只更新原来已安装且新包包含的模块；不新增模块、不改配置。"
+    okh_emit " FuseHide 已排除在更新之外；首启配置与 PIF autopif 不会重新执行。"
+    if [ "$SKIP_ATTESTATION" = "1" ]; then
+        okh_emit " ! BL 回锁保护：即使已安装，也未更新 TEESimulator、PIF、PathMask"
+    fi
+else
+    okh_emit " 安装和初始配置完成，请重启设备。"
+    if [ "$SKIP_ATTESTATION" = "1" ]; then
+        okh_emit " ! BL 回锁保护：TEESimulator、PIF、PathMask 已全部跳过"
+    fi
+    okh_emit " 首次开机会自动："
+    okh_emit "   1) post-fs-data 写入 FuseHide 注入快照"
+    if [ "$PIF_REQUIRED" = "1" ]; then
+        okh_emit "   2) service 在联网后运行 PIF autopif，获取最新随机机型模板"
+    else
+        okh_emit "   2) 不启动 PIF autopif（BL 回锁保护已跳过 PIF）"
+    fi
+fi
+okh_emit " 日志目录：/data/adb/onekeyhidden/"
+okh_emit "=================================================="

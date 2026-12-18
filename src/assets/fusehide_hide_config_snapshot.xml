@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="enable_hide_all_root_entries" value="true" />
+    <boolean name="enable_hide_all_public_root_entries" value="true" />
+    <string name="hide_all_public_root_entries_exemptions">Android&#10;DCIM&#10;Document&#10;Download&#10;Movies&#10;Pictures</string>
+    <string name="hide_all_root_entries_exemptions">Android&#10;DCIM&#10;Document&#10;Download&#10;Movies&#10;Pictures</string>
+    <string name="hidden_root_entry_names">su&#10;daemonsu</string>
+    <string name="hidden_relative_paths"></string>
+    <string name="hidden_packages">com.eltavine.duckdetector&#10;io.github.xiaotong6666.fusehide&#10;io.github.a13e300.fusefixer</string>
+    <string name="package_rule_packages">io.github.xiaotong6666.fusehide&#10;com.eltavine.duckdetector</string>
+    <string name="package_rule_root_entry_names">[[&quot;xinhao&quot;],[&quot;MT2&quot;,&quot;xinhao&quot;]]</string>
+    <string name="package_rule_relative_paths">[[],[]]</string>
+    <int name="snapshot_version" value="1" />
+</map>

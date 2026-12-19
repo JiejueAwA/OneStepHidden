@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.5 — 2026-12-20
+
+- 旧 **HMA UID Fake（`hma-uidfake`）** 已被上游拆分；安装第一步会**无需询问、自动写入 `remove` 标记卸载旧模块**（全新/更新模式均执行，并补写 `modules_update/hma-uidfake/remove`），由两个新模块替代：
+  - **fgetpriority v0.0.7**（模块 ID `fgetpriority`，`03-fgetpriority.zip`）：按内核 KMI 安装；仅支持当前载荷包含的 `android12-5.10`、`android13-5.10`、`android13-5.15`、`android14-5.15`、`android14-6.1`、`android15-6.6`、`android16-6.12`、`android17-6.18`。没有匹配 KMI（例如 Mi 10 Pro 的 4.19）时静默跳过，不安装无法加载的 LKM；`selection.env` 记录 `FGETPRIORITY_KMI` / `FGETPRIORITY_SUPPORTED`。
+  - **I/O Hide v2.0.1**（模块 ID `zygisk_iohide`，`11-zygisk_iohide.zip`）：Zygisk 模块，所有内核都安装/更新（包括更新模式不新增旧规则时的替代安装）。
+  - 旧的 HMA-OSS Zygisk 仍保留并正常更新；旧的 HMA UID Fake 不再安装/更新，也不再出现在“伪回锁误装模块”询问列表（它会在第一步被无条件标记卸载）。
+- **强制关闭 Zygisk Next 全部排除列表策略**：无论全新、更新还是 BL 回锁保护，都写入并校验 `/data/adb/zygisksu/denylist_enforce=0`（disabled）和 `/data/adb/zygisksu/denylist_policy=0`；`selection.env` 记录 `ZYGISK_DENYLIST_FORCE=disabled`。全新的 `memory_type=1` 维持原样。
+- **PathMask 更新到 v2.9.3（versionCode 63）**：8 个 KMI 载荷全部替换。更新保持静默，仅在设备未触发 BL 回锁保护、未触发小米/红米或联发科跳过条件且已安装 PathMask、本机 KMI 有匹配载荷时照常更新；其它情况保持不更新/不安装。`selection.env` 的 `PATHMASK_REQUIRED` / `PATHMASK_KMI` 继续记录实际动作。
+- 版本号 `v1.0.5` / `versionCode=10006`。
+
 ## v1.0.4fix — 2026-12-19
 
 - 修复 v1.0.4 在真机上安装失败：未设置 `OKH_COPYRIGHT_DELAY` 时，版权声明后把空字符串传给 `sleep`（`sh: invalid number ''`），KernelSU 报 `Failed to install module script`，安装停在版权声明处，模块仍停留在旧版本。现在未设置或非法时都会正确回退为 2 秒；新增 `okh_copyright_delay_seconds()` 及单元测试覆盖未设置/0/非法值。

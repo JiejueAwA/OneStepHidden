@@ -50,6 +50,19 @@ okh_copyright_delay_seconds() {
     printf '%s\n' "$_okh_delay"
 }
 
+# Zygisk Next v1.5.x reads both flags from /data/adb/zygisksu. The enforce
+# strategy is 0/1/2 (disabled/enabled/just_umount); denylist_policy is a
+# separate 0/1 toggle for treating non-root apps as the denylist. Force both
+# off and verify the persisted files, in fresh and update modes alike.
+okh_force_zygisk_denylist_off() {
+    mkdir -p "$OKH_ZYGISK_DIR" || return 1
+    printf '0\n' > "$OKH_ZYGISK_DIR/denylist_enforce" || return 1
+    printf '0\n' > "$OKH_ZYGISK_DIR/denylist_policy" || return 1
+    [ "$(cat "$OKH_ZYGISK_DIR/denylist_enforce" 2>/dev/null)" = "0" ] || return 1
+    [ "$(cat "$OKH_ZYGISK_DIR/denylist_policy" 2>/dev/null)" = "0" ] || return 1
+    return 0
+}
+
 okh_log() {
     [ -d "$OKH_STATE_DIR" ] || mkdir -p "$OKH_STATE_DIR" 2>/dev/null
     printf '%s %s\n' "$(okh_now)" "$*" >> "$OKH_STATE_DIR/install.log" 2>/dev/null || true

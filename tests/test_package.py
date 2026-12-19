@@ -67,7 +67,7 @@ check("snapshot_version" not in app, "app: ordinary saved config has no snapshot
 check(set(snapshot) == set(app) | {"snapshot_version"}, "both FuseHide preference files contain the same config keys")
 
 manifest = build.verify_payload()
-check(len(manifest) == 19, "payload manifest covers all 19 bundled files")
+check(len(manifest) == 20, "payload manifest covers all 20 bundled files")
 check(set(manifest) == build.REQUIRED_PAYLOAD, "payload file set is exactly the intended release set")
 source_prop = build.read_module_prop()
 check(source_prop.get("id") == "onekeyhidden", "module id stays onekeyhidden")
@@ -79,7 +79,7 @@ check(source_prop.get("versionCode", "").isdigit() and int(source_prop.get("vers
 flat_expected = {
     "01-zygisksu.zip": "zygisksu",
     "02-hma_oss_zygisk.zip": "hma_oss_zygisk",
-    "03-hma_uidfake.zip": "hma-uidfake",
+    "03-fgetpriority.zip": "fgetpriority",
     "04-playintegrityfix.zip": "playintegrityfix",
     "05-tricky_store.zip": "tricky_store",
     "06-printx_rubbish.zip": "Printx_Rubbish",
@@ -87,6 +87,7 @@ flat_expected = {
     "08-nomount.zip": "nomount",
     "09-hybrid_mount.zip": "hybrid_mount",
     "10-tee_auto_toolbox.zip": "TEE_Auto-ToolBox",
+    "11-zygisk_iohide.zip": "zygisk_iohide",
 }
 for rel, expected_id in flat_expected.items():
     with ZipFile(ROOT / "payload" / rel) as archive:
@@ -114,7 +115,16 @@ with ZipFile(ROOT / "payload" / "10-tee_auto_toolbox.zip") as archive:
 with ZipFile(ROOT / "payload" / "pathmask" / "android16-6.12_pathmask-ksu.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
 check("id=pathmask" in prop, "PathMask payload is the Android16-6.12 KSU build")
-check(prop.count("version=2.8.3") == 1, "PathMask payload release is 2.8.3")
+check(prop.count("version=2.9.3") == 1, "PathMask payload release is 2.9.3")
+
+with ZipFile(ROOT / "payload" / "03-fgetpriority.zip") as archive:
+    prop = archive.read("module.prop").decode("utf-8")
+    check("id=fgetpriority" in prop and "version=v0.0.7" in prop, "fgetpriority payload is v0.0.7")
+    check(any(name.startswith("ko/android14-6.1_") for name in archive.namelist()), "fgetpriority payload carries its KMI kernel modules")
+
+with ZipFile(ROOT / "payload" / "11-zygisk_iohide.zip") as archive:
+    prop = archive.read("module.prop").decode("utf-8")
+    check("id=zygisk_iohide" in prop and "version=v2.0.1" in prop, "I/O Hide payload is v2.0.1")
 
 with ZipFile(ROOT / "payload" / "06-printx_rubbish.zip") as archive:
     printx_names = archive.namelist()
@@ -179,8 +189,10 @@ with ZipFile(zip_path) as archive:
         check("不可贩卖" in license_bytes.decode("utf-8") and "仅作者可以商用" in license_bytes.decode("utf-8"), "ZIP license includes non-sale and author-only commercial terms")
     if "customize.sh" in names:
         customize = archive.read("customize.sh")
-        check(b'zygisksu/denylist_enforce' in customize or b'$OKH_ZYGISK_DIR/denylist_enforce' in customize, "ZIP customize.sh writes denylist_enforce (not enforce_denylist)")
-        check(b'/enforce_denylist' not in customize, "ZIP customize.sh has no stale enforce_denylist path")
+        common_sh = archive.read("bin/common.sh")
+        check(b'$OKH_ZYGISK_DIR/denylist_enforce' in common_sh, "ZIP bin/common.sh writes denylist_enforce (not enforce_denylist)")
+        check(b'$OKH_ZYGISK_DIR/denylist_policy' in common_sh, "ZIP bin/common.sh writes denylist_policy")
+        check(b'/enforce_denylist' not in customize and b'/enforce_denylist' not in common_sh, "ZIP has no stale enforce_denylist path")
     check(not any(name.startswith(("tests/", "dist/", "_work/")) for name in names), "ZIP excludes tests, dist and work files")
     check(not any("__pycache__" in name for name in names), "ZIP excludes Python cache files")
     for rel, expected in manifest.items():

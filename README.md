@@ -1,18 +1,18 @@
-# d3Ck's OneStepHidden v1.0.4fix
+# d3Ck's OneStepHidden v1.0.5
 
-作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10005` ｜ 本地项目目录：`OneKeyHidden/`
+作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10006` ｜ 本地项目目录：`OneKeyHidden/`
 
 给 **KernelSU / SukiSU（及其 KSU 分支）** 用的一键安装、配置模块。把下面的 ZIP 当成普通模块刷入，重启一次；首次开机后它会自己完成 PIF 联网配置和 FuseHide 首次注入配置。
 
-**默认版（不内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.4fix.zip`（校验值在旁边的 `.sha256`）
-**withMT 内置版（额外内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.4fix-withMT.zip`（校验值在旁边的 `.sha256`）
+**默认版（不内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.5.zip`（校验值在旁边的 `.sha256`）
+**withMT 内置版（额外内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.5-withMT.zip`（校验值在旁边的 `.sha256`）
 两个包都包含 OneStepHidden 和所有常规子模块，只有是否内置 MT 管理器 APK 不同；`payload/` 是已经打进 ZIP 的原始模块包，**不要单独解压或刷 `payload/` 里的 ZIP**。
 
 国内网盘转存：[https://d3ck.lanzouw.com/b0xxu033i](https://d3ck.lanzouw.com/b0xxu033i)，密码：`d3ck`。
 
 ## 使用
 
-1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.4fix.zip`；已安装旧版的话也可直接在管理器里检查更新到 v1.0.4fix。
+1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.5.zip`；已安装旧版的话也可直接在管理器里检查更新到 v1.0.5。
 2. 等安装脚本输出「安装和初始配置完成」，**重启设备**。本模块不会自动重启。
 3. 重启后保持联网一小会儿，让 PIF 后台任务拉取最新随机模板；它不会弹窗，也不会阻塞开机。
 4. 查看 `/data/adb/onekeyhidden/selection.env` 可确认本机条件和选择结果；查看 `install.log` / `pif.log` 可排查失败。
@@ -35,16 +35,17 @@
 |---|---|---|---|
 | 1 | Zygisk Next | 1.5.3 (880-22a1bf5) | 后续 Zygisk 模块的基础 |
 | 2 | HMA-OSS Zygisk | oss-179 | 其自带安装器会同时尝试安装 HMA-OSS 管理器 APK |
-| 3 | HMA UID Fake | 0.4.0+1c71b6c | HMA 两件套的第二件；不额外改配置 |
-| 4 | Play Integrity Fix | v4.10-inject-s | INJECT 版；**BL 回锁保护时跳过** |
-| 5 | TEESimulator-RS | 6.0.41_MapleSU | 仅 arm64；**BL 回锁保护时跳过** |
-| 6 | PathMask | 2.8.3 | **条件安装**，必须匹配 KMI；BL 回锁保护时也跳过 |
-| 7 | Zygisk - FuseHide | 1.243 (243-f6a23c0) | 自动写入两项开关 |
-| 8 | 路径清理 Printx_Rubbish | V1.3.4_Steady (versionCode 22) | **始终安装**；原版 `A-循环清理乱拉屎的文件(夹)`，见下方说明 |
-| 9 | TEE_Auto-ToolBox | v1.0（versionCode 20261201） | 通常始终安装/更新；**BL 回锁保护命中时跳过**；只装不配置，由用户自行探索 |
-| 10 | NoMount 或 Hybrid Mount | NoMount v2.4.0 (875) / Hybrid Mount 6.2.6 | **条件选择**，二选一；始终放在最后安装 |
+| 3 | fgetpriority | v0.0.7 | 替代旧 HMA UID Fake；内核 KMI 匹配时安装，不匹配则跳过 |
+| 4 | I/O Hide | v2.0.1 | 替代旧 HMA UID Fake；Zygisk I/O 隐藏；始终安装/更新 |
+| 5 | Play Integrity Fix | v4.10-inject-s | INJECT 版；**BL 回锁保护时跳过** |
+| 6 | TEESimulator-RS | 6.0.41_MapleSU | 仅 arm64；**BL 回锁保护时跳过** |
+| 7 | PathMask | 2.9.3 | **条件安装/更新**，必须匹配 KMI；BL 回锁保护时也跳过 |
+| 8 | Zygisk - FuseHide | 1.243 (243-f6a23c0) | 自动写入两项开关 |
+| 9 | 路径清理 Printx_Rubbish | V1.3.4_Steady (versionCode 22) | **始终安装**；原版 `A-循环清理乱拉屎的文件(夹)`，见下方说明 |
+| 10 | TEE_Auto-ToolBox | v1.0（versionCode 20261201） | 通常始终安装/更新；**BL 回锁保护命中时跳过**；只装不配置，由用户自行探索 |
+| 11 | NoMount 或 Hybrid Mount | NoMount v2.4.0 (875) / Hybrid Mount 6.2.6 | **条件选择**，二选一；始终放在最后安装 |
 
-带「跳过」的步骤不会出现在实际执行中，因此总步骤是动态的（7～10 步）。HMA-OSS 的桌面管理器应用在全新安装时由其上游安装器正常安装，OneStepHidden 不阻止、不禁用、不卸载它。
+带「跳过」的步骤不会出现在实际执行中，因此总步骤是动态的。安装第一步会在新旧模式中都**自动标记卸载旧 `hma-uidfake`（无需音量键确认）**，随后由 fgetpriority 与 I/O Hide 替代。HMA-OSS 的桌面管理器应用在全新安装时由其上游安装器正常安装，OneStepHidden 不阻止、不禁用、不卸载它。
 
 ### 安装前的 GitHub 最新 Release 版本门禁
 
@@ -105,18 +106,18 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 
 ### 何时进入更新模式
 
-在写入任何子模块之前，只要 `/data/adb/modules/Printx_Rubbish/` 中存在 `module.prop` 且未标记 `remove`，就进入更新模式。**不再要求 `zygisksu`、`hma_oss_zygisk`、`hma-uidfake` 三者同时存在**。该判定只看当前真实安装的 Printx_Rubbish，不依赖 `/data/adb/onekeyhidden/` 之前的状态文件；即使它被 `disable` 禁用仍算已安装。没有安装 Printx_Rubbish 时走「全新安装/补装」逻辑。
+在写入任何子模块之前，只要 `/data/adb/modules/Printx_Rubbish/` 中存在 `module.prop` 且未标记 `remove`，就进入更新模式。**不再要求 `zygisksu`、`hma_oss_zygisk` 或旧 `hma-uidfake` 同时存在**。该判定只看当前真实安装的 Printx_Rubbish，不依赖 `/data/adb/onekeyhidden/` 之前的状态文件；即使它被 `disable` 禁用仍算已安装。没有安装 Printx_Rubbish 时走「全新安装/补装」逻辑。
 
 ### 更新模式做什么
 
-- **一般情况下只更新已安装且本更新包确实携带载荷的模块**：只对同时满足「当前已安装（未标记 remove）」和「新包 `payload/` 包含对应文件」的模块调用 `ksud module install`。明确例外是 **Printx_Rubbish** 和 **TEE_Auto-ToolBox**：它们通常始终安装/更新，旧环境升级也能收到；但 TEE_Auto-ToolBox 在 **BL 回锁保护命中时跳过**，并停用其自动 keybox。
+- **一般情况下只更新已安装且本更新包确实携带载荷的模块**：只对同时满足「当前已安装（未标记 remove）」和「新包 `payload/` 包含对应文件」的模块调用 `ksud module install`。明确例外是 **Printx_Rubbish**、**TEE_Auto-ToolBox**，以及替代旧 HMA UID Fake 的 **fgetpriority** 与 **I/O Hide**：fgetpriority 在 KMI 匹配时安装、I/O Hide 始终安装；TEE_Auto-ToolBox 通常始终安装/更新，但在 **BL 回锁保护命中时跳过**，并停用其自动 keybox。
 - **其余缺失模块不补装**：除上述明确例外外，旧环境没装的模块不会因为新版本包带了它就补装；本包没带某个已安装模块，也不会删除它，保持原版本。
 - **FuseHide 更新与 LSPosed→Zygisk 迁移**：如果检测到已启用的 **LSPosed/libxposed 版 FuseHide**，更新模式会覆盖安装内置的 **Zygisk 版 FuseHide**，在 LSPosed 数据库中关闭 `io.github.xiaotong6666.fusehide`，移除 Zygisk 版的 `lsp_scope_enabled` 与自禁用 `disable` 标记以重新启用它，并**重新写入 FuseHide 隐藏配置/快照**；如果检测到的是已安装的 **Zygisk 版 FuseHide**（且没有启用 LSPosed 版），就正常更新其模块包并保留现有配置；两者都没有时，更新模式会用音量键询问“未检测到零宽修复 是否安装”：音量加＝安装 Zygisk 版并做初始配置，音量减＝跳过，超时或读不到按键按跳过；详见下方「FuseHide 的 LSPosed → Zygisk 迁移、正常更新与手动安装」。
-- **只更新模块包，不重新配置（安全例外：强制关闭 TEESimulator 启动自动更新；用户主动选“是”的 MT 配置；LSPosed→Zygisk 的 FuseHide 迁移）**：更新模式不写 Zygisk Next 的两个开关文件、不写 keybox、不改 Soter 开/关、不写 `pif.prop`；普通 Zygisk FuseHide 更新也不重写 FuseHide 快照。但 LSPosed→Zygisk 迁移会重新配置 FuseHide；若安装时无法写到 MediaProvider 目标，会留下 `fusehide_reconfigure` 标记，让 `post-fs-data.sh` 在 `update_only` 仍存在时也开机前重试一次。写入 `update_only` 标记后，`service.sh` 不启动 PIF `autopif`。旧的一次性标记原样保留，`install.complete` 仅在最后刷新时间。若本次更新了 TEESimulator，会额外把 `keybox_update.conf` 合并为 `enabled=0`，其余键保留；MT 管理器设置只在开头音量键选“是”后才会写入新的 `mt2_path`，选“否”完全不动；详见对应小节。
+- **只更新模块包，不重新配置（安全例外：强制关闭 TEESimulator 启动自动更新；强制关闭 Zygisk Next 排除列表；卸载旧 HMA UID Fake 并安装 fgetpriority / I/O Hide；用户主动选“是”的 MT 配置；LSPosed→Zygisk 的 FuseHide 迁移）**：更新模式不改 Zygisk Next 的 `memory_type`、不写 keybox、不改 Soter 开/关、不写 `pif.prop`；但无论更新还是全新都强制把 `/data/adb/zygisksu/denylist_enforce` 与 `denylist_policy` 写为 `0`。普通 Zygisk FuseHide 更新也不重写 FuseHide 快照。LSPosed→Zygisk 迁移会重新配置 FuseHide；若安装时无法写到 MediaProvider 目标，会留下 `fusehide_reconfigure` 标记，让 `post-fs-data.sh` 在 `update_only` 仍存在时也开机前重试一次。写入 `update_only` 标记后，`service.sh` 不启动 PIF `autopif`。旧的一次性标记原样保留，`install.complete` 仅在最后刷新时间。若本次更新了 TEESimulator，会额外把 `keybox_update.conf` 合并为 `enabled=0`，其余键保留；MT 管理器设置只在开头音量键选“是”后才会写入新的 `mt2_path`，选“否”完全不动；详见对应小节。
 - **厂商与 KMI 条件继续生效**：PIF/TEESimulator 只要已安装且未被 BL 回锁保护跳过就更新；PathMask 必须已安装、厂商符合（非小米/红米且非联发科）且更新包含匹配 KMI 的载荷才更新。若已安装 PathMask 但当前更新包没有本机 KMI 的载荷，只警告并保持旧版 PathMask，不中断其他模块更新（全新安装遇到此情况仍然会在预检阶段报错）。路径清理 Printx_Rubbish 不受厂商/KMI 条件限制；TEE_Auto-ToolBox 只在 BL 回锁保护命中时跳过，不受厂商/KMI 条件限制。
 - **挂载元模块不切换**：已安装 NoMount 就只更新 NoMount，已安装 Hybrid Mount 就只更新 Hybrid Mount；不会因为新包/当前内核分界改选而装上另一套元模块，未安装任何挂载元模块也不会在更新模式新增。
 - **禁用状态保留**：被 `disable` 的已安装模块更新后重新写回 `disable` 标记；Pending remove（有 `remove` 标记）不算已安装、不更新。唯一例外是 LSPosed→Zygisk 的 FuseHide 迁移：若 Zygisk FuseHide 之前是被上游 LSP 仲裁自动写入 `disable`，迁移会在关闭 LSPosed 后清掉该标记重新启用它。
-- **伪回锁保护依旧保留**：BL 回锁保护命中时，已安装的 PIF、TEESimulator、PathMask、TEE_Auto-ToolBox **也不会被更新**（TEE Auto 的自动 keybox 还会被停用）；Zygisk Next、HMA 两件套、FuseHide（含其 LSPosed→Zygisk 迁移）、Printx_Rubbish、已安装的挂载元模块仍照更新/安装。此时 `selection.env` 中 `SKIP_ATTESTATION=1`，并写入 `attestation_skipped`/`update_only`。
+- **伪回锁保护依旧保留**：BL 回锁保护命中时，已安装的 PIF、TEESimulator、PathMask、TEE_Auto-ToolBox **也不会被更新**（TEE Auto 的自动 keybox 还会被停用）；Zygisk Next（排除列表仍强制关闭）、HMA-OSS Zygisk、fgetpriority/I/O Hide 替代模块、FuseHide（含其 LSPosed→Zygisk 迁移）、Printx_Rubbish、已安装的挂载元模块仍照更新/安装。此时 `selection.env` 中 `SKIP_ATTESTATION=1`，并写入 `attestation_skipped`/`update_only`。
 
 更新模式下 `selection.env` 会写 `INSTALL_MODE=update`、`UPDATE_MODE=1`、各 `UPDATE_*` 候选标记，以及实际执行的 `PIF_REQUIRED` / `TEESIM_REQUIRED` / `PATHMASK_REQUIRED` / `MOUNT_SELECTION`，方便核对本次到底更新了什么。这里的动作标记是 0 时表示没执行；`SOTER_ENABLED` 仍表达厂商策略，不代表更新模式写了 Soter 文件。
 
@@ -127,14 +128,12 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 - 判定「厂商/品牌是小米或红米」时，同时读取 `ro.product.manufacturer`、`ro.product.brand` 及对应的 `vendor/system/odm` 变体；不区分大小写，包含 `Xiaomi`、`Redmi` 即命中。POCO 通常由 Xiaomi 代工，因此 `manufacturer=Xiaomi, brand=POCO` 也会被归到小米系而跳过 PathMask。
 - 判定「联发科」时读取 `ro.soc.manufacturer`、`ro.soc.model`、`ro.board.platform`、`ro.hardware`、`ro.hardware.chipname`、`ro.mediatek.platform`、`ro.boot.hardware`、`ro.boot.hardware.platform`、`ro.product.board`，并检查可读的 `/proc/device-tree/compatible`。可识别 `MediaTek`、`MTK`、`MTxxxx`、`Kxxxx` 等写法。
 
-### 内核低于 5.10：HMA UID Fake 特殊处理
+### HMA UID Fake → fgetpriority + I/O Hide
 
-严格 `< 5.10`（**不包含 5.10**，5.10 仍正常安装/更新）时：
-
-- 不安装或更新 `hma-uidfake`（HMA UID Fake）；HMA-OSS Zygisk、HMA-OSS 管理器 APK 及其它模块仍按正常规则处理。
-- 如果 `/data/adb/modules/hma-uidfake` 已经存在（启用或禁用均算），写入 `remove` 卸载标记，由 KernelSU 在下次开机清理；不会删除其它模块或配置。
-- 安装结尾会提示：**当前内核KMI过低，无法使用HMA FakeUID 已跳过安装 请自行寻找同类模块代替**。
-- `selection.env` 记录 `LOW_KERNEL_NO_HMA_UIDFAKE=1` 与 `UPDATE_HMAUID=0`。
+- 旧 `hma-uidfake` 在安装第一步自动写入 `remove`（无需音量键确认，全新/更新模式均执行；若 `modules_update/hma-uidfake` 存在也补写），由 KernelSU 下次开机清理；`selection.env` 记录 `LEGACY_HMA_UIDFAKE_MARKED=1`。
+- 新 **fgetpriority v0.0.7**（`03-fgetpriority.zip`）只有在以下 KMI 有内置 LKM 时才安装/更新：`android12-5.10`、`android13-5.10`、`android13-5.15`、`android14-5.15`、`android14-6.1`、`android15-6.6`、`android16-6.12`、`android17-6.18`。没有匹配 KMI（例如 Mi 10 Pro 的 4.19）时只记录并跳过，不装无法加载的 LKM；`FGETPRIORITY_KMI` / `FGETPRIORITY_SUPPORTED` 可在 `selection.env` 查看。
+- 新 **I/O Hide v2.0.1**（`11-zygisk_iohide.zip`，模块 ID `zygisk_iohide`）是 Zygisk 模块，所有支持设备都会安装/更新，包括更新模式。
+- HMA-OSS Zygisk 和 HMA-OSS 管理器 APK 仍按原规则安装/更新，不受这次替代影响。
 
 ### JingMatrix TEESimulator / Kill UID Seccomp 清理
 
@@ -166,7 +165,7 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 - 跳过配置：不写 keybox、不写 Soter 开关、不写 `/data/adb/pif.prop`；`service.sh` 不启动 PIF 的 `autopif` 后台任务。还会停用 TEE_Auto-ToolBox 的自动 keybox：若 `/data/adb/TEE_Auto-ToolBox/rkp/` 中存在 `auto_sign`、`auto_sign.pending` 或 `auto_sign_keybox.xml`，把它们改名为 `*.disabled-by-onekeyhidden`，让它的 boot hook / cron 无法再自动生成或安装 keybox；再次运行且伪回锁保护解除时，若用户没有重新创建同名文件，会自动恢复这些状态。
 - **错误安装了本应跳过的模块时询问是否清除**：若 `SKIP_ATTESTATION=1` 且检测到 `playintegrityfix`、`tricky_store`、`pathmask`、`TEE_Auto-ToolBox` 中任一个仍处于已安装（未带 `remove`）状态，额外用音量键询问：「**检测到您错误的安装到了伪回锁不需要的模块，是否清除？**」音量加＝是（给这些模块写入 `remove` 卸载标记），音量减＝否（保留模块），超时或无法读取按键按否处理。只写 KernelSU 的卸载标记，不直接删配置或 keybox 文件。`selection.env` 记录 `GUARD_UNNEEDED_MODULES` 与 `GUARD_UNNEEDED_REMOVE`。
 - 若没有确认清除，已有的 PIF/TEESimulator/PathMask/TEE_Auto-ToolBox 模块和配置**不会删除或改写**，只是本次安装不动它们。
-- 仍会安装：Zygisk Next、HMA-OSS、HMA UID Fake、FuseHide、Printx_Rubbish、NoMount/Hybrid Mount；FuseHide 首启快照仍生效。TEE_Auto-ToolBox 不安装/更新，已有模块不会被删除。
+- 仍会安装：Zygisk Next、HMA-OSS、fgetpriority（KMI 支持时）、I/O Hide、FuseHide、Printx_Rubbish、NoMount/Hybrid Mount；FuseHide 首启快照仍生效。Zygisk Next 的排除列表策略仍会强制关闭。TEE_Auto-ToolBox 不安装/更新，已有模块不会被删除。
 
 条件矩阵：
 
@@ -237,9 +236,10 @@ PIF_NETWORK_WAIT_SECONDS=300
 | 文件 | 写入值 | 对应界面 |
 |---|---|---|
 | `memory_type` | `1` | 内存隐藏方式 → 匿名内存 |
-| `denylist_enforce` | `2` | 排除列表策略 → 仅挂载还原 (`just_umount`) |
+| `denylist_enforce` | `0` | 排除列表策略 → 关闭 (`disabled`) |
+| `denylist_policy` | `0` | 「非 Root 应用作为排除列表」→ 关闭 |
 
-不修改 `denylist_policy`（「非 Root 应用作为排除列表」那个开关保持原状）。这些文件是 Zygisk Next WebUI 自己使用的持久化标志；重启后由 `zygiskd` 读取。
+`denylist_enforce` 与 `denylist_policy` 在全新、更新、BL 回锁保护下都会强制写为 `0` 并校验，`selection.env` 记录 `ZYGISK_DENYLIST_FORCE=disabled`；`memory_type=1` 只在全新安装配置时写入，更新模式不改 `memory_type`。这些文件是 Zygisk Next WebUI 自己使用的持久化标志；重启后由 `zygiskd` 读取。
 
 ### TEESimulator-RS
 
@@ -327,7 +327,7 @@ FuseHide 有 LSPosed/libxposed（安装 APK 后在 LSPosed 启用）和独立 Zy
    ```sh
    git init -b main
    git add .
-   git commit -m "release: d3Ck's OneStepHidden v1.0.4fix"
+   git commit -m "release: d3Ck's OneStepHidden v1.0.5"
    git remote add origin https://github.com/OWNER/REPO.git
    git push -u origin main
    ```
@@ -338,16 +338,16 @@ FuseHide 有 LSPosed/libxposed（安装 APK 后在 LSPosed 启用）和独立 Zy
 
 ### 每次发新版本
 
-1. 修改 `src/module.prop`：`version=v1.0.6`（示例）并把 `versionCode` 增大。当前是 `10005`，以后每次发布必须更大，不能重复或回退。版本号接受 `v数字.数字.数字` 或热修复格式 `v数字.数字.数字fix`。
-2. 在 `CHANGELOG.md` 顶部添加同名的二级标题小节，例如 `## v1.0.6 — 2026-01-01`，下面写本版变更。tag 必须和 `module.prop` 的 `version` 完全一致；Release 说明会取这个 tag 对应的小节。
+1. 修改 `src/module.prop`：`version=v1.0.7`（示例）并把 `versionCode` 增大。当前是 `10006`，以后每次发布必须更大，不能重复或回退。版本号接受 `v数字.数字.数字` 或热修复格式 `v数字.数字.数字fix`。
+2. 在 `CHANGELOG.md` 顶部添加同名的二级标题小节，例如 `## v1.0.7 — 2026-01-01`，下面写本版变更。tag 必须和 `module.prop` 的 `version` 完全一致；Release 说明会取这个 tag 对应的小节。
 3. 提交并推送到 `main`，然后打 tag 并推送：
 
    ```sh
    git add src/module.prop CHANGELOG.md
-   git commit -m "release: v1.0.6"
+   git commit -m "release: v1.0.7"
    git push origin main
-   git tag v1.0.6
-   git push origin v1.0.6
+   git tag v1.0.7
+   git push origin v1.0.7
    ```
 
 推送 `v*` tag 后，[release.yml](.github/workflows/release.yml) 会自动：
@@ -358,7 +358,7 @@ FuseHide 有 LSPosed/libxposed（安装 APK 后在 LSPosed 启用）和独立 Zy
 4. `gh release create --draft` → 上传 ZIP 和 `.sha256` → `gh release edit --draft=false --latest`。每个 Release 只有一个 `.zip` 资产。
 5. 发布成功后更新滚动分支 `release-meta` 中的 `update.json`。
 
-发布后的 Release 资产示例：`OneStepHidden-v1.0.6.zip`、`OneStepHidden-v1.0.6.zip.sha256`，以及内置 MT 管理器的 `OneStepHidden-v1.0.6-withMT.zip`、`OneStepHidden-v1.0.6-withMT.zip.sha256`。`update.json` 指向默认版；更新检查文件位于：
+发布后的 Release 资产示例：`OneStepHidden-v1.0.7.zip`、`OneStepHidden-v1.0.7.zip.sha256`，以及内置 MT 管理器的 `OneStepHidden-v1.0.7-withMT.zip`、`OneStepHidden-v1.0.7-withMT.zip.sha256`。`update.json` 指向默认版；更新检查文件位于：
 
 ```text
 https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json
@@ -368,10 +368,10 @@ https://raw.githubusercontent.com/OWNER/REPO/release-meta/update.json
 
 ```json
 {
-  "version": "v1.0.6",
-  "versionCode": 10006,
-  "zipUrl": "https://github.com/OWNER/REPO/releases/download/v1.0.6/OneStepHidden-v1.0.6.zip",
-  "changelog": "https://raw.githubusercontent.com/OWNER/REPO/v1.0.6/CHANGELOG.md"
+  "version": "v1.0.7",
+  "versionCode": 10007,
+  "zipUrl": "https://github.com/OWNER/REPO/releases/download/v1.0.7/OneStepHidden-v1.0.7.zip",
+  "changelog": "https://raw.githubusercontent.com/OWNER/REPO/v1.0.7/CHANGELOG.md"
 }
 ```
 

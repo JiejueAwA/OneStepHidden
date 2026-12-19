@@ -39,8 +39,9 @@ VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:fix[0-9]*)?$")
 REQUIRED_PAYLOAD = {
     "01-zygisksu.zip",
     "02-hma_oss_zygisk.zip",
-    "03-hma_uidfake.zip",
+    "03-fgetpriority.zip",
     "10-tee_auto_toolbox.zip",
+    "11-zygisk_iohide.zip",
     "04-playintegrityfix.zip",
     "05-tricky_store.zip",
     "06-printx_rubbish.zip",

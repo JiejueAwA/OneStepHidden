@@ -127,12 +127,13 @@ okh_emit "- ksud: $KSUD"
 _okh_uname=$(uname -r | tr -d '\r')
 _okh_kernel_mm=$(okh_kernel_major_minor "$_okh_uname")
 [ -n "$_okh_kernel_mm" ] || okh_fatal "无法解析内核版本: $_okh_uname"
-LOW_KERNEL_NO_HMA_UIDFAKE=0
-_okh_kern_major=${_okh_kernel_mm%% *}
-_okh_kern_minor=${_okh_kernel_mm#* }
-if [ "$_okh_kern_major" -lt 5 ] || { [ "$_okh_kern_major" -eq 5 ] && [ "$_okh_kern_minor" -lt 10 ]; }; then
-    LOW_KERNEL_NO_HMA_UIDFAKE=1
-fi
+FGETPRIORITY_KMI=$(okh_detect_kmi) || FGETPRIORITY_KMI=""
+FGETPRIORITY_SUPPORTED=0
+case "$FGETPRIORITY_KMI" in
+    android12-5.10|android13-5.10|android13-5.15|android14-5.15|android14-6.1|android15-6.6|android16-6.12|android17-6.18)
+        FGETPRIORITY_SUPPORTED=1
+        ;;
+esac
 
 _okh_manuf=$(okh_getprop ro.product.manufacturer)
 _okh_brand=$(okh_getprop ro.product.brand)
@@ -209,7 +210,8 @@ fi
 # is updated normally; without either backend it is not added in update mode.
 UPDATE_ZYGISKSU=0
 UPDATE_HMAOSS=0
-UPDATE_HMAUID=0
+UPDATE_FGETPRIORITY=0
+UPDATE_IOHIDE=0
 UPDATE_FUSEHIDE=0
 UPDATE_PRINTX=0
 UPDATE_TOOLBOX=0
@@ -220,7 +222,8 @@ if [ "$UPDATE_MODE" = "1" ]; then
     PATHMASK_REQUIRED=0
     if okh_module_installed zygisksu && [ -f "$OKH_HOME/payload/01-zygisksu.zip" ]; then UPDATE_ZYGISKSU=1; fi
     if okh_module_installed hma_oss_zygisk && [ -f "$OKH_HOME/payload/02-hma_oss_zygisk.zip" ]; then UPDATE_HMAOSS=1; fi
-    if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "0" ] && okh_module_installed hma-uidfake && [ -f "$OKH_HOME/payload/03-hma_uidfake.zip" ]; then UPDATE_HMAUID=1; fi
+    if [ "$FGETPRIORITY_SUPPORTED" = "1" ] && [ -f "$OKH_HOME/payload/03-fgetpriority.zip" ]; then UPDATE_FGETPRIORITY=1; fi
+    if [ -f "$OKH_HOME/payload/11-zygisk_iohide.zip" ]; then UPDATE_IOHIDE=1; fi
     if okh_module_installed Printx_Rubbish && [ -f "$OKH_HOME/payload/06-printx_rubbish.zip" ]; then UPDATE_PRINTX=1; fi
     if [ "$FUSEHIDE_LSP_DETECTED" = "1" ] || { okh_module_installed "$OKH_FUSEHIDE_MODULE_ID" && [ -f "$OKH_HOME/payload/07-zygisk_fusehide.zip" ]; }; then
         UPDATE_FUSEHIDE=1
@@ -262,7 +265,8 @@ if [ "$UPDATE_MODE" = "1" ]; then
 else
     UPDATE_ZYGISKSU=1
     UPDATE_HMAOSS=1
-    if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "0" ]; then UPDATE_HMAUID=1; fi
+    if [ "$FGETPRIORITY_SUPPORTED" = "1" ] && [ -f "$OKH_HOME/payload/03-fgetpriority.zip" ]; then UPDATE_FGETPRIORITY=1; fi
+    if [ -f "$OKH_HOME/payload/11-zygisk_iohide.zip" ]; then UPDATE_IOHIDE=1; fi
     UPDATE_FUSEHIDE=1
     UPDATE_PRINTX=1
     if [ "$SKIP_ATTESTATION" = "0" ]; then UPDATE_TOOLBOX=1; fi
@@ -396,8 +400,10 @@ fi
     printf 'PATHMASK_GATE=%s\n' "$PATHMASK_GATE"
     printf 'UPDATE_ZYGISKSU=%s\n' "$UPDATE_ZYGISKSU"
     printf 'UPDATE_HMAOSS=%s\n' "$UPDATE_HMAOSS"
-    printf 'UPDATE_HMAUID=%s\n' "$UPDATE_HMAUID"
-    printf 'LOW_KERNEL_NO_HMA_UIDFAKE=%s\n' "$LOW_KERNEL_NO_HMA_UIDFAKE"
+    printf 'UPDATE_FGETPRIORITY=%s\n' "$UPDATE_FGETPRIORITY"
+    printf 'UPDATE_IOHIDE=%s\n' "$UPDATE_IOHIDE"
+    printf 'FGETPRIORITY_KMI=%s\n' "${FGETPRIORITY_KMI:-none}"
+    printf 'FGETPRIORITY_SUPPORTED=%s\n' "$FGETPRIORITY_SUPPORTED"
     printf 'UPDATE_FUSEHIDE=%s\n' "$UPDATE_FUSEHIDE"
     printf 'FUSEHIDE_LSP_DETECTED=%s\n' "$FUSEHIDE_LSP_DETECTED"
     printf 'FUSEHIDE_INSTALL_REQUESTED=%s\n' "$FUSEHIDE_INSTALL_REQUESTED"
@@ -429,13 +435,13 @@ fi
 
 if [ "$UPDATE_MODE" = "1" ]; then
     printf 'mode=update\nreason=printx-rubbish-installed\n' > "$OKH_STATE_DIR/update_only"
-    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_HMAUID + UPDATE_FUSEHIDE + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_TOOLBOX + UPDATE_MOUNT))
+    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_FGETPRIORITY + UPDATE_IOHIDE + UPDATE_FUSEHIDE + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_TOOLBOX + UPDATE_MOUNT))
 else
     rm -f "$OKH_STATE_DIR/update_only" 2>/dev/null
     # Fresh mode: ZN + HMA-OSS Zygisk + FuseHide + Printx + mount (5), plus
-    # HMA UID Fake (not on kernel <5.10), TEE_Auto-ToolBox (not under BL guard),
-    # PIF, TEESimulator and PathMask when their gates allow.
-    OKH_TOTAL_STEPS=$((5 + UPDATE_HMAUID + UPDATE_TOOLBOX + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
+    # fgetpriority when a matching KMI exists, I/O Hide, TEE_Auto-ToolBox (not
+    # under BL guard), PIF, TEESimulator and PathMask when their gates allow.
+    OKH_TOTAL_STEPS=$((5 + UPDATE_FGETPRIORITY + UPDATE_IOHIDE + UPDATE_TOOLBOX + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
 fi
 
 if [ "$UPDATE_MODE" = "1" ] && [ "$FUSEHIDE_LSP_DETECTED" != "1" ] && [ "$FUSEHIDE_INSTALL_REQUESTED" != "1" ]; then
@@ -459,23 +465,24 @@ if [ "$GUARD_UNNEEDED_REMOVE" = "1" ]; then
     done
 fi
 
-# Kernel below 5.10 (5.10 itself is still supported): HMA UID Fake is not
-# installed or updated, and an existing copy is marked for KernelSU removal.
-if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "1" ]; then
-    if [ -d "$OKH_MODULES_DIR/hma-uidfake" ]; then
-        if [ ! -e "$OKH_MODULES_DIR/hma-uidfake/remove" ]; then
-            if : > "$OKH_MODULES_DIR/hma-uidfake/remove" 2>/dev/null; then
-                okh_emit "- 内核低于 5.10：检测到已安装 HMA UID Fake，已写入卸载标记"
-                okh_log "low kernel: marked existing hma-uidfake for removal"
-            else
-                okh_emit "! 内核低于 5.10：无法为现有 HMA UID Fake 写入卸载标记"
-                okh_log "low kernel: failed to mark hma-uidfake for removal"
-            fi
-        fi
+# The old HMA UID Fake module is split upstream into fgetpriority + I/O Hide.
+# Always mark the old module for KernelSU removal at the first module-action
+# step, in both fresh/update mode and on every vendor/kernel; never ask.
+_okh_old_hma_uidfake_marked=0
+if [ -d "$OKH_MODULES_DIR/hma-uidfake" ]; then
+    if : > "$OKH_MODULES_DIR/hma-uidfake/remove" 2>/dev/null; then
+        _okh_old_hma_uidfake_marked=1
+        okh_emit "- 检测到旧 HMA UID Fake（hma-uidfake），已自动标记卸载（无需确认，改由 fgetpriority + I/O Hide 替代）"
+        okh_log "marked obsolete hma-uidfake for KernelSU removal (replaced by fgetpriority + zygisk_iohide)"
+    else
+        okh_emit "! 无法为旧 HMA UID Fake（hma-uidfake）写入卸载标记"
+        okh_log "failed to mark obsolete hma-uidfake for removal"
     fi
-    okh_emit "- 内核低于 5.10：跳过安装/更新 HMA UID Fake"
-    okh_log "low kernel: skip HMA UID Fake install/update"
 fi
+if [ -d "$OKH_MODULES_UPDATE_DIR/hma-uidfake" ] && [ ! -e "$OKH_MODULES_UPDATE_DIR/hma-uidfake/remove" ]; then
+    : > "$OKH_MODULES_UPDATE_DIR/hma-uidfake/remove" 2>/dev/null || true
+fi
+printf 'LEGACY_HMA_UIDFAKE_MARKED=%s\n' "$_okh_old_hma_uidfake_marked" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
 
 # JingMatrix TEESimulator (module id teesim) conflicts with the bundled
 # TEESimulator-RS. Remove its legacy data directory directly, then mark the
@@ -610,21 +617,25 @@ else
 fi
 
 if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_HMAOSS" = "1" ]; then
-    okh_begin_step "$_okh_action HMA 两件套：HMA-OSS Zygisk"
+    okh_begin_step "$_okh_action HMA-OSS Zygisk"
     okh_install_one hma_oss_zygisk payload/02-hma_oss_zygisk.zip "HMA-OSS Zygisk"
 else
     okh_emit "- 跳过更新 HMA-OSS Zygisk（当前未安装）"
 fi
 
-if [ "$UPDATE_HMAUID" = "1" ]; then
-    okh_begin_step "$_okh_action HMA 两件套：HMA UID Fake"
-    okh_install_one hma-uidfake payload/03-hma_uidfake.zip "HMA UID Fake"
+if [ "$UPDATE_FGETPRIORITY" = "1" ]; then
+    okh_begin_step "$_okh_action fgetpriority"
+    okh_install_one fgetpriority payload/03-fgetpriority.zip "fgetpriority"
 else
-    if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "1" ]; then
-        okh_emit "- 跳过${_okh_action} HMA UID Fake（内核低于 5.10）"
-    else
-        okh_emit "- 跳过更新 HMA UID Fake（当前未安装）"
-    fi
+    okh_emit "- 跳过 fgetpriority（当前内核 ${_okh_uname} 的 KMI ${FGETPRIORITY_KMI:-unknown} 没有匹配的内核模块）"
+    okh_log "skipped fgetpriority: no matching KMI module for ${_okh_uname} (KMI=${FGETPRIORITY_KMI:-unknown})"
+fi
+if [ "$UPDATE_IOHIDE" = "1" ]; then
+    okh_begin_step "$_okh_action I/O Hide"
+    okh_install_one zygisk_iohide payload/11-zygisk_iohide.zip "I/O Hide"
+else
+    okh_emit "- 跳过 I/O Hide（更新包缺少 zygisk_iohide 载荷）"
+    okh_log "skipped zygisk_iohide: payload missing"
 fi
 
 if [ "$PIF_REQUIRED" = "1" ]; then
@@ -797,16 +808,14 @@ else
 okh_emit ""
 okh_emit "== 配置模块 =="
 
-# Zygisk Next: memory_type=1 means anonymous memory. denylist_enforce accepts
-# 0/1/2 (disabled / enabled / just_umount); 2 is the "仅挂载还原" strategy.
+# Zygisk Next: memory_type=1 means anonymous memory. The denylist strategy is
+# forced OFF after this block in both fresh and update modes.
 mkdir -p "$OKH_ZYGISK_DIR" || okh_fatal "无法创建 $OKH_ZYGISK_DIR"
 chmod 0700 "$OKH_ZYGISK_DIR" 2>/dev/null || true
 printf '1\n' > "$OKH_ZYGISK_DIR/memory_type" || okh_fatal "无法写入 Zygisk Next memory_type"
-printf '2\n' > "$OKH_ZYGISK_DIR/denylist_enforce" || okh_fatal "无法写入 Zygisk Next denylist_enforce"
 [ "$(cat "$OKH_ZYGISK_DIR/memory_type" 2>/dev/null)" = "1" ] || okh_fatal "Zygisk Next memory_type 写入校验失败"
-[ "$(cat "$OKH_ZYGISK_DIR/denylist_enforce" 2>/dev/null)" = "2" ] || okh_fatal "Zygisk Next denylist_enforce 写入校验失败"
-okh_emit "- Zygisk Next: memory_type=1（内存隐藏/匿名内存），denylist_enforce=2（仅挂载还原）"
-okh_log "configured zygisksu memory_type=1 denylist_enforce=2"
+okh_emit "- Zygisk Next: memory_type=1（内存隐藏/匿名内存）"
+okh_log "configured zygisksu memory_type=1"
 
 # TEESimulator-RS: keybox and the Soter switches. In the BL-relock guard case
 # neither the module nor any of its files are touched.
@@ -885,6 +894,17 @@ else
 fi
 fi
 
+# Zygisk Next's exclusion-list settings are a device-wide policy. Force all of
+# them OFF for both fresh and update mode, including under the BL guard; this
+# is an explicit v1.0.5 configuration-write exception.
+if okh_force_zygisk_denylist_off; then
+    okh_emit "- Zygisk Next：排除列表策略已强制关闭（denylist_enforce=0 disabled，denylist_policy=0）"
+    okh_log "forced zygisksu denylist off: denylist_enforce=0 denylist_policy=0"
+    printf 'ZYGISK_DENYLIST_FORCE=disabled\n' >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+else
+    okh_fatal "无法强制关闭 Zygisk Next 排除列表策略（denylist_enforce/denylist_policy）"
+fi
+
 # Optional MT Manager install / MT2-path configuration, decided by volume keys
 # at the start. It runs after the main install and only warns on failure.
 okh_apply_mt_manager_choice
@@ -896,8 +916,8 @@ okh_emit ""
 okh_emit "=================================================="
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit " 模块更新完成，请重启设备。"
-    okh_emit " 本次只更新已安装模块；仅在更新模式手动确认时新装 FuseHide。"
-    okh_emit " 除 TEESimulator 安全项、FuseHide 迁移/手动安装和用户选择的 MT 配置外，不重写其他配置。"
+    okh_emit " 已自动卸载旧 HMA UID Fake，并按 KMI 安装 fgetpriority（不支持则跳过）与 I/O Hide；仅在更新模式手动确认时新装 FuseHide。"
+    okh_emit " 除 TEESimulator 安全项、Zygisk Next 排除列表强制关闭、HMA UID Fake 迁移、FuseHide 迁移/手动安装和用户选择的 MT 配置外，不重写其他配置。"
     if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
         okh_emit " FuseHide 已覆盖安装 Zygisk 版并重新配置；请在重启后确认 LSPosed 中已关闭 FuseHide。"
     elif [ "$FUSEHIDE_INSTALL_REQUESTED" = "1" ]; then
@@ -927,6 +947,3 @@ else
 fi
 okh_emit " 日志目录：/data/adb/onekeyhidden/"
 okh_emit "=================================================="
-if [ "$LOW_KERNEL_NO_HMA_UIDFAKE" = "1" ]; then
-    okh_emit "当前内核KMI过低，无法使用HMA FakeUID 已跳过安装 请自行寻找同类模块代替"
-fi

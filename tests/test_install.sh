@@ -776,7 +776,7 @@ install_baseline_active
 add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "M baseline-only update succeeds even without matching KMI payload"; else fail "M rc=$INSTALL_RC"; tail -n 30 "$TMP/install.out"; fi
-if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "M updates installed members triggered by Printx plus ToolBox"; else fail "M order: $(ksud_sequence)"; fi
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 11-zygisk_iohide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "M updates installed members triggered by Printx plus ToolBox, skipping unsupported fgetpriority KMI"; else fail "M order: $(ksud_sequence)"; fi
 expect_grep "M update mode selected" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_MODE=1$'
 expect_grep "M PathMask action not required" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
 expect_no_grep "M no KMI fatal in output" "$TMP/install.out" '没有匹配 KMI'
@@ -789,7 +789,7 @@ add_active_module pathmask "PathMask 路径遮罩"
 add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "N update succeeds when PathMask KMI payload is unavailable"; else fail "N rc=$INSTALL_RC"; tail -n 30 "$TMP/install.out"; fi
-if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "N skips unavailable PathMask payload and updates Printx-triggered members plus ToolBox"; else fail "N order: $(ksud_sequence)"; fi
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 11-zygisk_iohide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "N skips unavailable PathMask and unsupported fgetpriority KMI, then updates Printx-triggered members plus ToolBox"; else fail "N order: $(ksud_sequence)"; fi
 expect_grep "N warning explains unavailable KMI payload" "$TMP/install.out" '当前更新包不含本机匹配 KMI 的 PathMask 载荷'
 expect_grep "N PathMask action turned off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_REQUIRED=0$'
 expect_grep "N installed PathMask remains old fixture version" "$OKH_ADB_DIR/modules/pathmask/module.prop" '^version=v1\.0\.0$'

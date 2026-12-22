@@ -199,7 +199,7 @@ STUB
 
 chmod +x "$MOCK_BIN/getprop" "$MOCK_BIN/uname" "$MOCK_BIN/chown" \
     "$MOCK_BIN/chcon" "$MOCK_BIN/restorecon" "$MOCK_BIN/ksud" "$MOCK_BIN/am" \
-    "$MOCK_BIN/pm" "$MOCK_BIN/curl" "$MOCK_BIN/sqlite3"
+    "$MOCK_BIN/pm" "$MOCK_BIN/dumpsys" "$MOCK_BIN/curl" "$MOCK_BIN/sqlite3"
 export PATH="$MOCK_BIN:$PATH"
 export KSU=true ARCH=arm64 API=35 BOOTMODE=true
 export KSU_KERNEL_VER_CODE=12000 KSU_VER_CODE=12000

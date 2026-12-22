@@ -11,6 +11,7 @@ if [ -r "$OKH_CONFIG_FILE" ]; then
 fi
 
 OKH_STATE_DIR=${OKH_STATE_DIR:-$OKH_ADB_DIR/onekeyhidden}
+OKH_WEBUI_CONFIG=${OKH_WEBUI_CONFIG:-$OKH_STATE_DIR/webui.conf}
 OKH_MODULES_DIR=${OKH_MODULES_DIR:-$OKH_ADB_DIR/modules}
 OKH_MODULES_UPDATE_DIR=${OKH_MODULES_UPDATE_DIR:-$OKH_ADB_DIR/modules_update}
 OKH_ZYGISK_DIR=${OKH_ZYGISK_DIR:-$OKH_ADB_DIR/zygisksu}
@@ -62,6 +63,62 @@ okh_force_zygisk_denylist_off() {
     [ "$(cat "$OKH_ZYGISK_DIR/denylist_enforce" 2>/dev/null)" = "0" ] || return 1
     [ "$(cat "$OKH_ZYGISK_DIR/denylist_policy" 2>/dev/null)" = "0" ] || return 1
     return 0
+}
+
+# WebUI settings are stored in OneStepHidden's own state directory. Unknown
+# keys are rejected; get returns the documented default when the file/key is
+# absent, and set preserves unrelated lines while replacing one key atomically.
+okh_webui_setting_default() {
+    case "$1" in
+        pathmask_auto_reload) printf '1\n' ;;
+        *) return 1 ;;
+    esac
+}
+
+okh_webui_setting_get() {
+    _okh_webui_key=$1
+    _okh_webui_default=$(okh_webui_setting_default "$_okh_webui_key") || return 1
+    if [ -r "$OKH_WEBUI_CONFIG" ]; then
+        _okh_webui_line=$(grep -E "^${_okh_webui_key}=" "$OKH_WEBUI_CONFIG" 2>/dev/null | tail -n 1)
+        _okh_webui_value=${_okh_webui_line#*=}
+        case "$_okh_webui_value" in
+            0|1) printf '%s\n' "$_okh_webui_value"; return 0 ;;
+        esac
+    fi
+    printf '%s\n' "$_okh_webui_default"
+}
+
+okh_webui_setting_set() {
+    _okh_webui_key=$1
+    _okh_webui_value=$2
+    okh_webui_setting_default "$_okh_webui_key" >/dev/null || return 1
+    case "$_okh_webui_value" in
+        0|1) ;;
+        *) return 1 ;;
+    esac
+    _okh_webui_dir=${OKH_WEBUI_CONFIG%/*}
+    mkdir -p "$_okh_webui_dir" || return 1
+    _okh_webui_tmp="${OKH_WEBUI_CONFIG}.okh.tmp.$$"
+    if [ -f "$OKH_WEBUI_CONFIG" ]; then
+        grep -v "^${_okh_webui_key}=" "$OKH_WEBUI_CONFIG" > "$_okh_webui_tmp" 2>/dev/null
+        _okh_webui_grep_rc=$?
+        if [ "$_okh_webui_grep_rc" -gt 1 ]; then
+            rm -f "$_okh_webui_tmp"
+            return 1
+        fi
+    else
+        : > "$_okh_webui_tmp" || return 1
+    fi
+    printf '%s=%s\n' "$_okh_webui_key" "$_okh_webui_value" >> "$_okh_webui_tmp" || {
+        rm -f "$_okh_webui_tmp"
+        return 1
+    }
+    chmod 0600 "$_okh_webui_tmp" 2>/dev/null || true
+    mv -f "$_okh_webui_tmp" "$OKH_WEBUI_CONFIG" || {
+        rm -f "$_okh_webui_tmp"
+        return 1
+    }
+    [ "$(okh_webui_setting_get "$_okh_webui_key")" = "$_okh_webui_value" ]
 }
 
 okh_log() {

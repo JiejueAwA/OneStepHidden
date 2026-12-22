@@ -1,18 +1,18 @@
-# d3Ck's OneStepHidden v1.0.6
+# d3Ck's OneStepHidden v1.0.7
 
-作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10007` ｜ 本地项目目录：`OneKeyHidden/`
+作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10008` ｜ 本地项目目录：`OneKeyHidden/`
 
 给 **KernelSU / SukiSU（及其 KSU 分支）** 用的一键安装、配置模块。把下面的 ZIP 当成普通模块刷入，重启一次；首次开机后它会自己完成 PIF 联网配置和 FuseHide 首次注入配置。
 
-**默认版（不内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.6.zip`（校验值在旁边的 `.sha256`）
-**withMT 内置版（额外内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.6-withMT.zip`（校验值在旁边的 `.sha256`）
+**默认版（不内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.7.zip`（校验值在旁边的 `.sha256`）
+**withMT 内置版（额外内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.7-withMT.zip`（校验值在旁边的 `.sha256`）
 两个包都包含 OneStepHidden 和所有常规子模块，只有是否内置 MT 管理器 APK 不同；`payload/` 是已经打进 ZIP 的原始模块包，**不要单独解压或刷 `payload/` 里的 ZIP**。
 
 国内网盘转存：[https://d3ck.lanzouw.com/b0xxu033i](https://d3ck.lanzouw.com/b0xxu033i)，密码：`d3ck`。
 
 ## 使用
 
-1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.6.zip`；已安装旧版的话也可直接在管理器里检查更新到 v1.0.6。
+1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.7.zip`；已安装旧版的话也可直接在管理器里检查更新到 v1.0.7。
 2. 等安装脚本输出「安装和初始配置完成」，**重启设备**。本模块不会自动重启。
 3. 重启后保持联网一小会儿，让 PIF 后台任务拉取最新随机模板；它不会弹窗，也不会阻塞开机。
 4. 查看 `/data/adb/onekeyhidden/selection.env` 可确认本机条件和选择结果；查看 `install.log` / `pif.log` 可排查失败。
@@ -89,6 +89,13 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 - **默认包不内置 MT 管理器 APK**。未安装 MT（或已安装版本较旧）且选“是”时，从 MT 官网 `https://pan.mt2.cn/apk/26122081` 下载 `MT2.26.13.apk`（版本 2.26.13，versionCode 26122081），校验固定 SHA-256 `44eb58584727b27161c502b9ced19166121877225ef3e8718904271ffa271058` 后执行 `pm install -r --user 0`；`pm` 的返回码和输出会写入 `install.log`，便于排查是否安装失败。`selection.env` 可用 `MT_MANAGER_CHOICE`（yes/no/timeout/unavailable）、`MT_MANAGER_ACTION`（install-configure/update-configure/configure/skip）与 `MT_MANAGER_RESULT`（configured/install-failed/download-failed/bad-sha256/configure-failed/skipped）定位流程在哪一步停止。
 - **withMT 内置版**：`OneStepHidden-<版本>-withMT.zip` 内含 `mt/MT2.26.13.apk`（与官网文件同 SHA-256），选“是”时直接使用包内 APK，完全离线；同样先校验哈希再安装。默认版 ZIP 不包含任何 `mt/` 文件。
 - MT 相关操作在主安装/配置末尾执行；下载失败、哈希不匹配、`pm install` 失败或偏好写入失败都只警告并继续完成 OneStepHidden 安装。结果记录在 `selection.env` 的 `MT_MANAGER_FOUND`、`MT_MANAGER_PACKAGE`、`MT_MANAGER_CHOICE`、`MT_MANAGER_ACTION`、`MT_MANAGER_RESULT`、`MT2_PATH`。
+
+## WebUI（v1.0.7 待发布）
+
+- 模块提供 `webroot/index.html`、`webroot/style.css`、`webroot/app.js`，KernelSU / SukiSU 管理器会显示 **WebUI** 入口；界面采用 Miuix 风格（大圆角卡片、柔和分层、蓝色强调色、浅色/深色自动适配）。
+- 当前唯一的设置项是 **「解锁后自动热重载 PathMask」**，默认**开启**。开关通过 KernelSU WebUI 的 `ksu.exec` 桥接调用 `bin/webui.sh`，配置保存在 `/data/adb/onekeyhidden/webui.conf`：`pathmask_auto_reload=1`（开启）或 `0`（关闭）；缺少文件/键时默认返回 `1`，写入使用临时文件原子替换并保留无关配置行。
+- `bin/webui.sh get pathmask_auto_reload` 与 `set pathmask_auto_reload 0|1` 是白名单接口，拒绝未知键和非法值。
+- 本阶段只完成 WebUI 与开关持久化；每次开机解锁后实际触发 PathMask 热重载的守护逻辑尚未接入。
 
 ### TEE_Auto-ToolBox
 
@@ -337,7 +344,7 @@ FuseHide 有 LSPosed/libxposed（安装 APK 后在 LSPosed 启用）和独立 Zy
    ```sh
    git init -b main
    git add .
-   git commit -m "release: d3Ck's OneStepHidden v1.0.6"
+   git commit -m "release: d3Ck's OneStepHidden v1.0.7"
    git remote add origin https://github.com/OWNER/REPO.git
    git push -u origin main
    ```

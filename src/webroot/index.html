@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#f6f6f8" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+    <title>OneStepHidden · 设置</title>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <main class="page">
+        <header class="hero">
+            <div class="hero-topline">
+                <span class="eyebrow">KernelSU · SukiSU</span>
+                <span class="version-chip" id="moduleVersion">OneStepHidden</span>
+            </div>
+            <h1>OneStepHidden</h1>
+            <p class="hero-subtitle">设置与功能开关</p>
+        </header>
+
+        <section class="overview-card" aria-label="模块信息">
+            <div class="overview-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 2.8 20 6v5.4c0 4.8-3.4 8.2-8 9.8-4.6-1.6-8-5-8-9.8V6l8-3.2Zm0 2.2L6 7.2v4.2c0 3.8 2.5 6.4 6 7.7 3.5-1.3 6-3.9 6-7.7V7.2L12 5Zm-.9 9.8-3-3 1.4-1.4 1.6 1.6 3.9-3.9L16.4 9l-5.3 5.8Z"/></svg>
+            </div>
+            <div class="overview-copy">
+                <div class="overview-title">OneStepHidden</div>
+                <div class="overview-desc">集中的模块设置与功能开关</div>
+            </div>
+            <span class="status-pill" id="bridgeStatus">正在连接</span>
+        </section>
+
+        <section class="settings-section" aria-labelledby="pathmask-heading">
+            <div class="section-header">
+                <h2 id="pathmask-heading">PathMask</h2>
+                <span class="section-hint">开机自动执行</span>
+            </div>
+            <div class="settings-card">
+                <div class="setting-row">
+                    <div class="setting-icon setting-icon-blue" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 8.2 12.7l-1.9-.8A7 7 0 1 1 12 5v1.8l3.6-2.7L12 1.4V3Zm1.4 10.6 4.4-4.4-1.4-1.4-3.7 3.7-1.6-1.6-1.4 1.4 3.7 3.7Z"/></svg>
+                    </div>
+                    <div class="setting-copy">
+                        <label class="setting-title" for="autoReloadSwitch">解锁后自动热重载 PathMask</label>
+                        <p class="setting-desc">每次开机完成锁屏解锁后自动触发一次 PathMask 热重载。</p>
+                    </div>
+                    <button class="miuix-switch" id="autoReloadSwitch" type="button" role="switch" aria-checked="true" aria-label="解锁后自动热重载 PathMask" disabled>
+                        <span class="switch-thumb" aria-hidden="true"></span>
+                    </button>
+                </div>
+                <div class="setting-footer">
+                    <span class="dot" id="settingDot" aria-hidden="true"></span>
+                    <span id="autoReloadState" role="status" aria-live="polite">正在读取设置…</span>
+                </div>
+            </div>
+            <p class="section-note">默认开启。修改后立即保存，并在下一次开机解锁时生效。</p>
+        </section>
+
+        <section class="settings-section" aria-labelledby="more-heading">
+            <div class="section-header">
+                <h2 id="more-heading">更多功能</h2>
+            </div>
+            <div class="coming-card">
+                <div class="coming-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7V4Z"/></svg>
+                </div>
+                <div>
+                    <div class="coming-title">后续功能将在这里加入</div>
+                    <p class="coming-desc">当前版本先提供 PathMask 自动热重载开关。</p>
+                </div>
+            </div>
+        </section>
+
+        <footer class="footer">
+            <span>d3Ck's OneStepHidden</span>
+            <span class="footer-dot" aria-hidden="true">·</span>
+            <span>Miuix 风格设置界面</span>
+        </footer>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <noscript><div class="noscript">需要启用 JavaScript 才能读取和修改设置。</div></noscript>
+    <script src="./app.js"></script>
+</body>
+</html>

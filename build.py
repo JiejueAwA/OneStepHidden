@@ -67,6 +67,10 @@ REQUIRED_SOURCES = (
     "bin/common.sh",
     "bin/fusehide.sh",
     "bin/pif-setup.sh",
+    "bin/webui.sh",
+    "webroot/index.html",
+    "webroot/style.css",
+    "webroot/app.js",
     "assets/fusehide_hide_config.xml",
     "assets/fusehide_hide_config_snapshot.xml",
 )

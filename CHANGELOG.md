@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.7 — 待发布
+
+- 新增 OneStepHidden **WebUI**（`webroot/index.html`、`style.css`、`app.js`）：提供 Miuix 风格的浅色/深色设置界面，第一版先展示 PathMask 功能开关，其他设置区域留给后续功能。
+- 新增 **「解锁后自动热重载 PathMask」** 开关（默认**开启**）：通过 KernelSU WebUI 桥接调用 `bin/webui.sh`，读写 `/data/adb/onekeyhidden/webui.conf` 的 `pathmask_auto_reload=1/0`；缺少配置或键时默认返回开启，写入时校验值并保留其他配置行。`selection.env` 之外可用 `okh_webui_setting_get` / `okh_webui_setting_set` 读取和写入。
+- 自动热重载的解锁检测与 PathMask 执行逻辑尚未接入，本版先完成 WebUI 与开关持久化；待完整功能完成后再发布正式 v1.0.7。
+
 ## v1.0.6 — 2026-12-22
 
 - **fgetpriority 更换为 Tosya**：内置载荷改为 `03-tosya.zip`（模块 ID `tosya`，v0.7.0-10215，`versionCode=10215`）。旧 `fgetpriority` 会在安装第一步自动写入 `remove` 标记（无需确认；`modules_update/fgetpriority` 也补写），随后在存在唯一匹配 KMI 时安装/更新 Tosya；KMI 不唯一或无匹配（例如 Mi 10 Pro 的 4.19）时跳过，避免进入 Tosya 的 120 秒音量键选 KMI 交互。`selection.env` 记录 `UPDATE_TOSYA`、`TOSYA_KMI`、`TOSYA_SUPPORTED`、`LEGACY_FGETPRIORITY_MARKED`。

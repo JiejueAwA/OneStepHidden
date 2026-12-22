@@ -358,5 +358,31 @@ printf 'source=yurikey\ninterval_hours=24\n' > "$KB3/keybox_update.conf"
 okh_disable_teesim_keybox_autoupdate "$KB3"
 assert_eq "missing enabled key is appended as enabled=0" "$(tail -n 1 "$KB3/keybox_update.conf")" "enabled=0"
 
+# --- WebUI settings backend ------------------------------------------------
+WEBUI_CFG="$TMPD/webui/webui.conf"
+OKH_WEBUI_CONFIG="$WEBUI_CFG"
+assert_eq "WebUI auto-reload toggle defaults to on" "$(okh_webui_setting_get pathmask_auto_reload)" "1"
+okh_webui_setting_set pathmask_auto_reload 0
+assert_eq "WebUI setting writes off" "$(okh_webui_setting_get pathmask_auto_reload)" "0"
+assert_eq "WebUI setting file stores off" "$(grep '^pathmask_auto_reload=' "$WEBUI_CFG")" "pathmask_auto_reload=0"
+printf 'unknown_key=keep-me\n' >> "$WEBUI_CFG"
+okh_webui_setting_set pathmask_auto_reload 1
+assert_eq "WebUI setting writes on and replaces the old value" "$(grep -c '^pathmask_auto_reload=' "$WEBUI_CFG")" "1"
+assert_eq "WebUI setting preserves unrelated lines" "$(grep '^unknown_key=' "$WEBUI_CFG")" "unknown_key=keep-me"
+if okh_webui_setting_set pathmask_auto_reload 2 >/dev/null 2>&1; then
+    fail "WebUI setting rejects invalid value"
+else
+    pass "WebUI setting rejects invalid value"
+fi
+assert_eq "invalid WebUI value leaves current value intact" "$(okh_webui_setting_get pathmask_auto_reload)" "1"
+if okh_webui_setting_get nonexistent_key >/dev/null 2>&1; then
+    fail "WebUI setting rejects unknown key"
+else
+    pass "WebUI setting rejects unknown key"
+fi
+assert_eq "WebUI helper script reads setting" "$(OKH_WEBUI_CONFIG="$WEBUI_CFG" sh "$ROOT/src/bin/webui.sh" get pathmask_auto_reload)" "1"
+OKH_WEBUI_CONFIG="$WEBUI_CFG" sh "$ROOT/src/bin/webui.sh" set pathmask_auto_reload 0
+assert_eq "WebUI helper script writes setting" "$(OKH_WEBUI_CONFIG="$WEBUI_CFG" sh "$ROOT/src/bin/webui.sh" get pathmask_auto_reload)" "0"
+
 printf '\nPASS=%s FAIL=%s\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

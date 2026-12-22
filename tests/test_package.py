@@ -126,6 +126,9 @@ with ZipFile(ROOT / "payload" / "11-zygisk_iohide.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
     check("id=zygisk_iohide" in prop and "version=v2.0.1" in prop, "I/O Hide payload is v2.0.1")
 
+for web_file in ("webroot/index.html", "webroot/style.css", "webroot/app.js", "bin/webui.sh"):
+    check(web_file in build.REQUIRED_SOURCES, f"WebUI source is tracked by the build: {web_file}")
+
 with ZipFile(ROOT / "payload" / "06-printx_rubbish.zip") as archive:
     printx_names = archive.namelist()
     printx_prop = archive.read("module.prop").decode("utf-8")
@@ -152,6 +155,12 @@ check(build.sha256_hex(zip_path.read_bytes()) == checksum_path.read_text(encodin
 with ZipFile(zip_path) as archive:
     check(archive.testzip() is None, "output ZIP CRC check passes")
     names = archive.namelist()
+    web_html = archive.read("webroot/index.html").decode("utf-8")
+    web_js = archive.read("webroot/app.js").decode("utf-8")
+    web_css = archive.read("webroot/style.css").decode("utf-8")
+    check("autoReloadSwitch" in web_html and 'role="switch"' in web_html, "WebUI exposes the PathMask auto-reload switch")
+    check("pathmask_auto_reload" in web_js and "window.ksu" in web_js, "WebUI uses the KernelSU bridge to read/write the toggle")
+    check("prefers-color-scheme" in web_css and "miuix-switch" in web_css, "WebUI includes Miuix-style light/dark switch styling")
     check(len(names) == len(set(names)), "output ZIP has no duplicate paths")
     for required in build.REQUIRED_SOURCES + ("README.md", "LICENSE", "payload/SHA256SUMS", "payload/keybox.xml"):
         check(required in names, f"ZIP contains {required}")

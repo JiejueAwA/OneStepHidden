@@ -243,6 +243,16 @@ assert_eq "copyright delay honors env override 0" "$(okh_copyright_delay_seconds
 OKH_COPYRIGHT_DELAY=not-a-number
 assert_eq "copyright delay malformed env falls back to 2" "$(okh_copyright_delay_seconds)" "2"
 unset OKH_COPYRIGHT_DELAY
+assert_eq "Tosya KMI from android14 kernel" "$(okh_tosya_kmi_from_uname '6.1.75-android14-11-gdeadbeef')" "android14-6.1"
+assert_eq "Tosya KMI android17 kg5 selection" "$(okh_tosya_kmi_from_uname '6.18.32-android17-5-gdeadbeef')" "android17-6.18-kg5"
+assert_eq "Tosya KMI android17 kg6 default" "$(okh_tosya_kmi_from_uname '6.18.65-android17-6-gdeadbeef')" "android17-6.18-kg6"
+assert_eq "Tosya KMI unsupported vendor kernel returns empty" "$(okh_tosya_kmi_from_uname '4.19.157-moon-gc20580e39' || true)" ""
+assert_eq "Tosya KMI unique branchless 6.1 mapping" "$(okh_tosya_kmi_from_uname '6.1.75-custom')" "android14-6.1"
+if okh_tosya_supported_kmi android14-6.1 && ! okh_tosya_supported_kmi android16-6.1; then
+    pass "Tosya supported KMI matrix checks exact KMI"
+else
+    fail "Tosya supported KMI matrix checks exact KMI"
+fi
 assert_eq "release tag extracted from pretty JSON" "$(okh_parse_release_tag_from_json '{
   "url": "https://api.github.com/...",
   "tag_name": "v1.2.3",

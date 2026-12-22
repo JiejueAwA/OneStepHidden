@@ -24,8 +24,9 @@ OKH_LATEST_RELEASE_URL=${OKH_LATEST_RELEASE_URL:-https://github.com/JiejueAwA/On
 OKH_LATEST_RELEASE_FILE=${OKH_LATEST_RELEASE_FILE:-}
 OKH_MT_APP_DATA_ROOT=${OKH_MT_APP_DATA_ROOT:-/data/user/0}
 OKH_MT_SDCARD_ROOT=${OKH_MT_SDCARD_ROOT:-/sdcard}
-OKH_MT_DOWNLOAD_URL=${OKH_MT_DOWNLOAD_URL:-https://pan.mt2.cn/apk/26120347}
-OKH_MT_APK_SHA256=c33d39cc0e4809518b4dad22666cb710537eaf8b77488e81c2d1ca6a51184321
+OKH_MT_DOWNLOAD_URL=${OKH_MT_DOWNLOAD_URL:-https://pan.mt2.cn/apk/26122081}
+OKH_MT_APK_SHA256=44eb58584727b27161c502b9ced19166121877225ef3e8718904271ffa271058
+OKH_MT_BUNDLED_VERSION_CODE=26122081
 
 # NoMount v2.3.1 contains GKI LKMs for 5.10 and newer only. Hybrid Mount also
 # carries an android-4.14 backend, so it is the fallback below this boundary.
@@ -477,6 +478,48 @@ okh_detect_kmi() {
     printf '%s\n' "$_okh_kmi"
 }
 
+# Tosya's installer selects a KMI from the kernel uname. Reproduce its
+# unambiguous selection here so OneKeyHidden never launches Tosya's interactive
+# 120-second volume-key chooser from a module install. Kernels that Tosya would
+# only let the user choose between (for example 5.10 vendor kernels without an
+# androidNN branch, or android17 6.18 kg5/kg6 ambiguity) are skipped instead.
+okh_tosya_kmi_from_uname() {
+    _okh_tosya_release=$(printf '%s' "$1" | tr -d '\r')
+    _okh_tosya_branch=$(printf '%s\n' "$_okh_tosya_release" | grep -oE 'android[0-9]+' | tail -n 1)
+    _okh_tosya_ver=$(printf '%s\n' "$_okh_tosya_release" | grep -oE '^[0-9]+\.[0-9]+' | head -n 1)
+    [ -n "$_okh_tosya_ver" ] || return 1
+    if [ -n "$_okh_tosya_branch" ]; then
+        _okh_tosya_kmi="${_okh_tosya_branch}-${_okh_tosya_ver}"
+        if [ "$_okh_tosya_kmi" = "android17-6.18" ]; then
+            _okh_tosya_after=${_okh_tosya_release##*"$_okh_tosya_branch"}
+            _okh_tosya_gen=""
+            case "$_okh_tosya_after" in
+                -*) _okh_tosya_gen=${_okh_tosya_after#-}; _okh_tosya_gen=${_okh_tosya_gen%%-*} ;;
+            esac
+            case "$_okh_tosya_gen" in
+                ''|*[!0-9]*) _okh_tosya_kmi="android17-6.18-kg6" ;;
+                *) if [ "$_okh_tosya_gen" -lt 6 ]; then _okh_tosya_kmi="android17-6.18-kg5"; else _okh_tosya_kmi="android17-6.18-kg6"; fi ;;
+            esac
+        fi
+        printf '%s\n' "$_okh_tosya_kmi"
+        return 0
+    fi
+    # No androidNN token: only versions with a single unambiguous bundled KMI.
+    case "$_okh_tosya_ver" in
+        6.1) printf 'android14-6.1\n'; return 0 ;;
+        6.6) printf 'android15-6.6\n'; return 0 ;;
+        6.12) printf 'android16-6.12\n'; return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+okh_tosya_supported_kmi() {
+    case "$1" in
+        android12-5.10|android13-5.10|android13-5.15|android14-5.15|android14-6.1|android15-6.6|android16-6.12|android17-6.18-kg5|android17-6.18-kg6) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 okh_kernel_major_minor() {
     printf '%s' "$1" | tr -d '\r' | sed -n 's/^\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p' | head -n 1
 }
@@ -636,6 +679,24 @@ okh_detect_mt_manager() {
     return 1
 }
 
+# Read the installed package's versionCode so an older MT Manager can be
+# upgraded by the bundled/manual/downloaded 2.26.13 APK. Unknown versions are
+# treated as "do not try an update" (keep the old reconfigure-only behavior).
+okh_mt_installed_version_code() {
+    _okh_mt_pkg=$1
+    _okh_mt_dump=""
+    if command -v dumpsys >/dev/null 2>&1; then
+        _okh_mt_dump=$(dumpsys package "$_okh_mt_pkg" 2>/dev/null)
+    elif [ -x /system/bin/dumpsys ]; then
+        _okh_mt_dump=$(/system/bin/dumpsys package "$_okh_mt_pkg" 2>/dev/null)
+    fi
+    _okh_mt_vc=$(printf '%s\n' "$_okh_mt_dump" | sed -n 's/^[[:space:]]*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+    case "$_okh_mt_vc" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    printf '%s\n' "$_okh_mt_vc"
+}
+
 # Print up / down / timeout / unavailable. Volume Up means yes, Volume Down no.
 # OKH_VOLUME_TEST_KEY is only a test seam (tests set down by default).
 okh_timeout_run() {
@@ -703,8 +764,15 @@ okh_prompt_mt_manager() {
     MT_MANAGER_PACKAGE=""
     MT_MANAGER_ACTION=skip
     MT_MANAGER_CHOICE=no
+    MT_MANAGER_NEEDS_UPDATE=0
+    MT_MANAGER_INSTALLED_VERSION_CODE=""
     if MT_MANAGER_PACKAGE=$(okh_detect_mt_manager); then
         MT_MANAGER_BEFORE=1
+        MT_MANAGER_INSTALLED_VERSION_CODE=$(okh_mt_installed_version_code "$MT_MANAGER_PACKAGE") || MT_MANAGER_INSTALLED_VERSION_CODE=""
+        if [ "$MT_MANAGER_PACKAGE" = "bin.mt.plus" ] && [ -n "$MT_MANAGER_INSTALLED_VERSION_CODE" ] \
+            && [ "$MT_MANAGER_INSTALLED_VERSION_CODE" -lt "$OKH_MT_BUNDLED_VERSION_CODE" ]; then
+            MT_MANAGER_NEEDS_UPDATE=1
+        fi
     else
         MT_MANAGER_PACKAGE=""
     fi
@@ -712,10 +780,18 @@ okh_prompt_mt_manager() {
     okh_emit ""
     okh_emit "== MT 管理器设置 =="
     if [ "$MT_MANAGER_BEFORE" = "1" ]; then
-        okh_emit "- 检测到已安装 MT 管理器：$MT_MANAGER_PACKAGE"
-        okh_emit "- 是否重新配置 MT2 目录到新的 /sdcard/<随机字符>-MT？"
-        okh_emit "  音量加 = 是（只改路径，不重装 MT 管理器）"
-        okh_emit "  音量减 = 否（保留现有目录）"
+        if [ "$MT_MANAGER_NEEDS_UPDATE" = "1" ]; then
+            okh_emit "- 检测到已安装 MT 管理器：$MT_MANAGER_PACKAGE（versionCode $MT_MANAGER_INSTALLED_VERSION_CODE，低于本包 2.26.13 / $OKH_MT_BUNDLED_VERSION_CODE）"
+            okh_emit "- 是否更新 MT 管理器并重新配置 MT2 目录到新的 /sdcard/<随机字符>-MT？"
+            okh_emit "  音量加 = 是（更新 MT 管理器并配置）"
+            okh_emit "  音量减 = 否（不更新、保留现有目录）"
+            okh_emit "  withMT 内置版使用包内 APK；默认版从 MT 官网下载并校验 SHA-256"
+        else
+            okh_emit "- 检测到已安装 MT 管理器：$MT_MANAGER_PACKAGE"
+            okh_emit "- 是否重新配置 MT2 目录到新的 /sdcard/<随机字符>-MT？"
+            okh_emit "  音量加 = 是（只改路径，不重装 MT 管理器）"
+            okh_emit "  音量减 = 否（保留现有目录）"
+        fi
     else
         okh_emit "- 未检测到 MT 管理器"
         okh_emit "- 是否自动安装 MT 管理器并配置 MT2 目录到 /sdcard/<随机字符>-MT？"
@@ -729,7 +805,11 @@ okh_prompt_mt_manager() {
         up)
             MT_MANAGER_CHOICE=yes
             if [ "$MT_MANAGER_BEFORE" = "1" ]; then
-                MT_MANAGER_ACTION=configure
+                if [ "$MT_MANAGER_NEEDS_UPDATE" = "1" ]; then
+                    MT_MANAGER_ACTION=update-configure
+                else
+                    MT_MANAGER_ACTION=configure
+                fi
             else
                 MT_MANAGER_ACTION=install-configure
             fi
@@ -897,18 +977,22 @@ okh_apply_mt_manager_choice() {
 
     _okh_pkg=$MT_MANAGER_PACKAGE
     _okh_download=""
-    if [ "$MT_MANAGER_ACTION" = "install-configure" ]; then
+    if [ "$MT_MANAGER_ACTION" = "install-configure" ] || [ "$MT_MANAGER_ACTION" = "update-configure" ]; then
         okh_emit ""
-        okh_emit "== MT 管理器：自动安装并配置 =="
+        if [ "$MT_MANAGER_ACTION" = "update-configure" ]; then
+            okh_emit "== MT 管理器：更新（$MT_MANAGER_INSTALLED_VERSION_CODE -> $OKH_MT_BUNDLED_VERSION_CODE）并配置 =="
+        else
+            okh_emit "== MT 管理器：自动安装并配置 =="
+        fi
         _okh_apk=""
-        if [ -f "$OKH_HOME/mt/MT2.26.12.apk" ]; then
-            _okh_apk="$OKH_HOME/mt/MT2.26.12.apk"
+    if [ -f "$OKH_HOME/mt/MT2.26.13.apk" ]; then
+        _okh_apk="$OKH_HOME/mt/MT2.26.13.apk"
             okh_emit "- 使用 withMT 内置版 APK"
         elif [ -n "${OKH_MT_APK_FILE:-}" ] && [ -f "$OKH_MT_APK_FILE" ]; then
             _okh_apk=$OKH_MT_APK_FILE
             okh_emit "- 使用手动指定的本地 MT 管理器 APK"
         else
-            _okh_apk="$OKH_STATE_DIR/MT2.26.12.download.apk"
+        _okh_apk="$OKH_STATE_DIR/MT2.26.13.download.apk"
             _okh_download=$_okh_apk
             okh_emit "- 默认版未内置 APK，正在从 MT 官网下载（需要联网）..."
             if ! okh_download_mt_manager "$_okh_apk"; then
@@ -957,7 +1041,11 @@ okh_apply_mt_manager_choice() {
             return 0
         fi
         MT_MANAGER_PACKAGE=$_okh_pkg
-        okh_emit "- MT 管理器安装成功：$_okh_pkg"
+        if [ "$MT_MANAGER_ACTION" = "update-configure" ]; then
+            okh_emit "- MT 管理器更新成功：$_okh_pkg"
+        else
+            okh_emit "- MT 管理器安装成功：$_okh_pkg"
+        fi
     else
         okh_emit ""
         okh_emit "== MT 管理器：重新配置 MT2 目录（不重装） =="

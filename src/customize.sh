@@ -127,13 +127,11 @@ okh_emit "- ksud: $KSUD"
 _okh_uname=$(uname -r | tr -d '\r')
 _okh_kernel_mm=$(okh_kernel_major_minor "$_okh_uname")
 [ -n "$_okh_kernel_mm" ] || okh_fatal "无法解析内核版本: $_okh_uname"
-FGETPRIORITY_KMI=$(okh_detect_kmi) || FGETPRIORITY_KMI=""
-FGETPRIORITY_SUPPORTED=0
-case "$FGETPRIORITY_KMI" in
-    android12-5.10|android13-5.10|android13-5.15|android14-5.15|android14-6.1|android15-6.6|android16-6.12|android17-6.18)
-        FGETPRIORITY_SUPPORTED=1
-        ;;
-esac
+TOSYA_KMI=$(okh_tosya_kmi_from_uname "$_okh_uname") || TOSYA_KMI=""
+TOSYA_SUPPORTED=0
+if [ -n "$TOSYA_KMI" ] && okh_tosya_supported_kmi "$TOSYA_KMI"; then
+    TOSYA_SUPPORTED=1
+fi
 
 _okh_manuf=$(okh_getprop ro.product.manufacturer)
 _okh_brand=$(okh_getprop ro.product.brand)
@@ -210,7 +208,7 @@ fi
 # is updated normally; without either backend it is not added in update mode.
 UPDATE_ZYGISKSU=0
 UPDATE_HMAOSS=0
-UPDATE_FGETPRIORITY=0
+UPDATE_TOSYA=0
 UPDATE_IOHIDE=0
 UPDATE_FUSEHIDE=0
 UPDATE_PRINTX=0
@@ -222,7 +220,7 @@ if [ "$UPDATE_MODE" = "1" ]; then
     PATHMASK_REQUIRED=0
     if okh_module_installed zygisksu && [ -f "$OKH_HOME/payload/01-zygisksu.zip" ]; then UPDATE_ZYGISKSU=1; fi
     if okh_module_installed hma_oss_zygisk && [ -f "$OKH_HOME/payload/02-hma_oss_zygisk.zip" ]; then UPDATE_HMAOSS=1; fi
-    if [ "$FGETPRIORITY_SUPPORTED" = "1" ] && [ -f "$OKH_HOME/payload/03-fgetpriority.zip" ]; then UPDATE_FGETPRIORITY=1; fi
+    if [ "$TOSYA_SUPPORTED" = "1" ] && [ -f "$OKH_HOME/payload/03-tosya.zip" ]; then UPDATE_TOSYA=1; fi
     if [ -f "$OKH_HOME/payload/11-zygisk_iohide.zip" ]; then UPDATE_IOHIDE=1; fi
     if okh_module_installed Printx_Rubbish && [ -f "$OKH_HOME/payload/06-printx_rubbish.zip" ]; then UPDATE_PRINTX=1; fi
     if [ "$FUSEHIDE_LSP_DETECTED" = "1" ] || { okh_module_installed "$OKH_FUSEHIDE_MODULE_ID" && [ -f "$OKH_HOME/payload/07-zygisk_fusehide.zip" ]; }; then
@@ -265,7 +263,7 @@ if [ "$UPDATE_MODE" = "1" ]; then
 else
     UPDATE_ZYGISKSU=1
     UPDATE_HMAOSS=1
-    if [ "$FGETPRIORITY_SUPPORTED" = "1" ] && [ -f "$OKH_HOME/payload/03-fgetpriority.zip" ]; then UPDATE_FGETPRIORITY=1; fi
+    if [ "$TOSYA_SUPPORTED" = "1" ] && [ -f "$OKH_HOME/payload/03-tosya.zip" ]; then UPDATE_TOSYA=1; fi
     if [ -f "$OKH_HOME/payload/11-zygisk_iohide.zip" ]; then UPDATE_IOHIDE=1; fi
     UPDATE_FUSEHIDE=1
     UPDATE_PRINTX=1
@@ -318,6 +316,10 @@ fi
 
 PATHMASK_KMI=""
 PATHMASK_REL=""
+PATHMASK_ROLLBACK=0
+PATHMASK_CLEAR_DATA=0
+PATHMASK_INSTALLED_VERSION=""
+PATHMASK_PAYLOAD_VERSION=""
 if [ "$PATHMASK_REQUIRED" = "1" ]; then
     _okh_kmi_candidate=$(okh_detect_kmi) || _okh_kmi_candidate=""
     _okh_kmi_rel=""
@@ -338,6 +340,65 @@ if [ "$PATHMASK_REQUIRED" = "1" ]; then
     else
         _okh_available=$(ls "$OKH_HOME/payload/pathmask" 2>/dev/null | sed -n 's/_pathmask-ksu\.zip$//p' | tr '\n' ' ')
         okh_fatal "内置 PathMask 没有匹配 KMI ${_okh_kmi_candidate} 的版本（支持: $_okh_available）"
+    fi
+    if [ "$UPDATE_MODE" = "1" ] && [ -n "$PATHMASK_REL" ]; then
+        PATHMASK_INSTALLED_VERSION=$(sed -n 's/^version=//p' "$OKH_MODULES_DIR/pathmask/module.prop" 2>/dev/null | head -n 1 | tr -d '\r')
+        PATHMASK_PAYLOAD_VERSION=$(unzip -p "$OKH_HOME/$PATHMASK_REL" module.prop 2>/dev/null | sed -n 's/^version=//p' | head -n 1 | tr -d '\r')
+        _okh_pathmask_cmp=""
+        if [ -n "$PATHMASK_INSTALLED_VERSION" ] && [ -n "$PATHMASK_PAYLOAD_VERSION" ]; then
+            _okh_pathmask_cmp=$(okh_compare_versions "$PATHMASK_INSTALLED_VERSION" "$PATHMASK_PAYLOAD_VERSION") || _okh_pathmask_cmp=""
+        fi
+        if [ "$_okh_pathmask_cmp" = "gt" ]; then
+            okh_emit ""
+            okh_emit "检测到已安装 PathMask ${PATHMASK_INSTALLED_VERSION}，本包为 ${PATHMASK_PAYLOAD_VERSION}，是否回退？"
+            okh_emit "  音量加 = 是（回退 PathMask）"
+            okh_emit "  音量减 = 否（跳过 PathMask）"
+            if [ -n "${OKH_PATHMASK_ROLLBACK_TEST_KEY:-}" ]; then
+                _okh_pathmask_pick=$OKH_PATHMASK_ROLLBACK_TEST_KEY
+            else
+                _okh_pathmask_pick=$(okh_volume_key_choice "${OKH_VOLUME_TIMEOUT:-30}")
+            fi
+            case "$_okh_pathmask_pick" in
+                up)
+                    PATHMASK_ROLLBACK=1
+                    okh_emit "- 音量键选择：是，将回退 PathMask"
+                    okh_emit ""
+                    okh_emit "是否清除 PathMask 数据后回退？"
+                    okh_emit "  音量加 = 是（清除 /data/adb/pathmask 后回退）"
+                    okh_emit "  音量减 = 否（保留 PathMask 数据后回退）"
+                    if [ -n "${OKH_PATHMASK_CLEAR_DATA_TEST_KEY:-}" ]; then
+                        _okh_pathmask_clear_pick=$OKH_PATHMASK_CLEAR_DATA_TEST_KEY
+                    else
+                        _okh_pathmask_clear_pick=$(okh_volume_key_choice "${OKH_VOLUME_TIMEOUT:-30}")
+                    fi
+                    case "$_okh_pathmask_clear_pick" in
+                        up)
+                            PATHMASK_CLEAR_DATA=1
+                            okh_emit "- 音量键选择：是，回退前清除 PathMask 数据"
+                            okh_log "PathMask rollback confirmed; clear data before rollback"
+                            ;;
+                        down)
+                            okh_emit "- 音量键选择：否，保留 PathMask 数据后回退"
+                            okh_log "PathMask rollback confirmed; keep data"
+                            ;;
+                        *)
+                            okh_emit "- 未收到有效音量键选择，按保留 PathMask 数据后回退"
+                            okh_log "PathMask rollback: no valid data-clear choice; keep data"
+                            ;;
+                    esac
+                    ;;
+                down)
+                    PATHMASK_REQUIRED=0
+                    okh_emit "- 音量键选择：否，跳过 PathMask 回退"
+                    okh_log "PathMask rollback declined; skip PathMask"
+                    ;;
+                *)
+                    PATHMASK_REQUIRED=0
+                    okh_emit "- 未收到有效音量键选择，默认跳过 PathMask 回退"
+                    okh_log "PathMask rollback: no valid choice; skip PathMask"
+                    ;;
+            esac
+        fi
     fi
 fi
 
@@ -400,10 +461,10 @@ fi
     printf 'PATHMASK_GATE=%s\n' "$PATHMASK_GATE"
     printf 'UPDATE_ZYGISKSU=%s\n' "$UPDATE_ZYGISKSU"
     printf 'UPDATE_HMAOSS=%s\n' "$UPDATE_HMAOSS"
-    printf 'UPDATE_FGETPRIORITY=%s\n' "$UPDATE_FGETPRIORITY"
+    printf 'UPDATE_TOSYA=%s\n' "$UPDATE_TOSYA"
     printf 'UPDATE_IOHIDE=%s\n' "$UPDATE_IOHIDE"
-    printf 'FGETPRIORITY_KMI=%s\n' "${FGETPRIORITY_KMI:-none}"
-    printf 'FGETPRIORITY_SUPPORTED=%s\n' "$FGETPRIORITY_SUPPORTED"
+    printf 'TOSYA_KMI=%s\n' "${TOSYA_KMI:-none}"
+    printf 'TOSYA_SUPPORTED=%s\n' "$TOSYA_SUPPORTED"
     printf 'UPDATE_FUSEHIDE=%s\n' "$UPDATE_FUSEHIDE"
     printf 'FUSEHIDE_LSP_DETECTED=%s\n' "$FUSEHIDE_LSP_DETECTED"
     printf 'FUSEHIDE_INSTALL_REQUESTED=%s\n' "$FUSEHIDE_INSTALL_REQUESTED"
@@ -412,6 +473,9 @@ fi
     printf 'TEE_TOOLBOX_CONFIG_WRITES=0\n'
     printf 'MT_MANAGER_FOUND=%s\n' "$MT_MANAGER_BEFORE"
     printf 'MT_MANAGER_PACKAGE=%s\n' "${MT_MANAGER_PACKAGE:-none}"
+    printf 'MT_MANAGER_INSTALLED_VERSION_CODE=%s\n' "${MT_MANAGER_INSTALLED_VERSION_CODE:-unknown}"
+    printf 'MT_MANAGER_BUNDLED_VERSION_CODE=%s\n' "$OKH_MT_BUNDLED_VERSION_CODE"
+    printf 'MT_MANAGER_NEEDS_UPDATE=%s\n' "$MT_MANAGER_NEEDS_UPDATE"
     printf 'MT_MANAGER_CHOICE=%s\n' "$MT_MANAGER_CHOICE"
     printf 'MT_MANAGER_ACTION=%s\n' "$MT_MANAGER_ACTION"
     printf 'UPDATE_MOUNT=%s\n' "$UPDATE_MOUNT"
@@ -419,6 +483,10 @@ fi
     printf 'PIF_REQUIRED=%s\n' "$PIF_REQUIRED"
     printf 'PATHMASK_REQUIRED=%s\n' "$PATHMASK_REQUIRED"
     printf 'PATHMASK_KMI=%s\n' "$PATHMASK_KMI"
+    printf 'PATHMASK_INSTALLED_VERSION=%s\n' "${PATHMASK_INSTALLED_VERSION:-none}"
+    printf 'PATHMASK_PAYLOAD_VERSION=%s\n' "${PATHMASK_PAYLOAD_VERSION:-none}"
+    printf 'PATHMASK_ROLLBACK=%s\n' "$PATHMASK_ROLLBACK"
+    printf 'PATHMASK_CLEAR_DATA=%s\n' "$PATHMASK_CLEAR_DATA"
     printf 'SOTER_ENABLED=%s\n' "$SOTER_ENABLED"
     printf 'NOMOUNT_MIN_KERNEL=%s\n' "$NOMOUNT_MIN_KERNEL"
     printf 'MOUNT_DEFAULT_SELECTION=%s\n' "$_okh_mount"
@@ -435,13 +503,13 @@ fi
 
 if [ "$UPDATE_MODE" = "1" ]; then
     printf 'mode=update\nreason=printx-rubbish-installed\n' > "$OKH_STATE_DIR/update_only"
-    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_FGETPRIORITY + UPDATE_IOHIDE + UPDATE_FUSEHIDE + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_TOOLBOX + UPDATE_MOUNT))
+    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_TOSYA + UPDATE_IOHIDE + UPDATE_FUSEHIDE + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_TOOLBOX + UPDATE_MOUNT))
 else
     rm -f "$OKH_STATE_DIR/update_only" 2>/dev/null
     # Fresh mode: ZN + HMA-OSS Zygisk + FuseHide + Printx + mount (5), plus
-    # fgetpriority when a matching KMI exists, I/O Hide, TEE_Auto-ToolBox (not
+    # Tosya when a unique matching KMI exists, I/O Hide, TEE_Auto-ToolBox (not
     # under BL guard), PIF, TEESimulator and PathMask when their gates allow.
-    OKH_TOTAL_STEPS=$((5 + UPDATE_FGETPRIORITY + UPDATE_IOHIDE + UPDATE_TOOLBOX + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
+    OKH_TOTAL_STEPS=$((5 + UPDATE_TOSYA + UPDATE_IOHIDE + UPDATE_TOOLBOX + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
 fi
 
 if [ "$UPDATE_MODE" = "1" ] && [ "$FUSEHIDE_LSP_DETECTED" != "1" ] && [ "$FUSEHIDE_INSTALL_REQUESTED" != "1" ]; then
@@ -465,15 +533,15 @@ if [ "$GUARD_UNNEEDED_REMOVE" = "1" ]; then
     done
 fi
 
-# The old HMA UID Fake module is split upstream into fgetpriority + I/O Hide.
+# The old HMA UID Fake module is replaced by Tosya + I/O Hide.
 # Always mark the old module for KernelSU removal at the first module-action
 # step, in both fresh/update mode and on every vendor/kernel; never ask.
 _okh_old_hma_uidfake_marked=0
 if [ -d "$OKH_MODULES_DIR/hma-uidfake" ]; then
     if : > "$OKH_MODULES_DIR/hma-uidfake/remove" 2>/dev/null; then
         _okh_old_hma_uidfake_marked=1
-        okh_emit "- 检测到旧 HMA UID Fake（hma-uidfake），已自动标记卸载（无需确认，改由 fgetpriority + I/O Hide 替代）"
-        okh_log "marked obsolete hma-uidfake for KernelSU removal (replaced by fgetpriority + zygisk_iohide)"
+        okh_emit "- 检测到旧 HMA UID Fake（hma-uidfake），已自动标记卸载（无需确认，改由 Tosya + I/O Hide 替代）"
+        okh_log "marked obsolete hma-uidfake for KernelSU removal (replaced by tosya + zygisk_iohide)"
     else
         okh_emit "! 无法为旧 HMA UID Fake（hma-uidfake）写入卸载标记"
         okh_log "failed to mark obsolete hma-uidfake for removal"
@@ -483,6 +551,24 @@ if [ -d "$OKH_MODULES_UPDATE_DIR/hma-uidfake" ] && [ ! -e "$OKH_MODULES_UPDATE_D
     : > "$OKH_MODULES_UPDATE_DIR/hma-uidfake/remove" 2>/dev/null || true
 fi
 printf 'LEGACY_HMA_UIDFAKE_MARKED=%s\n' "$_okh_old_hma_uidfake_marked" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
+
+# fgetpriority is replaced by Tosya. Retire the old LKM module without asking;
+# Tosya is installed later in this run when a unique KMI match is available.
+_okh_old_fgetpriority_marked=0
+if [ -d "$OKH_MODULES_DIR/fgetpriority" ]; then
+    if : > "$OKH_MODULES_DIR/fgetpriority/remove" 2>/dev/null; then
+        _okh_old_fgetpriority_marked=1
+        okh_emit "- 检测到旧 fgetpriority，已自动标记卸载（无需确认，改由 Tosya 替代）"
+        okh_log "marked obsolete fgetpriority for KernelSU removal (replaced by tosya)"
+    else
+        okh_emit "! 无法为旧 fgetpriority 写入卸载标记"
+        okh_log "failed to mark obsolete fgetpriority for removal"
+    fi
+fi
+if [ -d "$OKH_MODULES_UPDATE_DIR/fgetpriority" ] && [ ! -e "$OKH_MODULES_UPDATE_DIR/fgetpriority/remove" ]; then
+    : > "$OKH_MODULES_UPDATE_DIR/fgetpriority/remove" 2>/dev/null || true
+fi
+printf 'LEGACY_FGETPRIORITY_MARKED=%s\n' "$_okh_old_fgetpriority_marked" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
 
 # JingMatrix TEESimulator (module id teesim) conflicts with the bundled
 # TEESimulator-RS. Remove its legacy data directory directly, then mark the
@@ -623,12 +709,12 @@ else
     okh_emit "- 跳过更新 HMA-OSS Zygisk（当前未安装）"
 fi
 
-if [ "$UPDATE_FGETPRIORITY" = "1" ]; then
-    okh_begin_step "$_okh_action fgetpriority"
-    okh_install_one fgetpriority payload/03-fgetpriority.zip "fgetpriority"
+if [ "$UPDATE_TOSYA" = "1" ]; then
+    okh_begin_step "$_okh_action Tosya"
+    okh_install_one tosya payload/03-tosya.zip "Tosya"
 else
-    okh_emit "- 跳过 fgetpriority（当前内核 ${_okh_uname} 的 KMI ${FGETPRIORITY_KMI:-unknown} 没有匹配的内核模块）"
-    okh_log "skipped fgetpriority: no matching KMI module for ${_okh_uname} (KMI=${FGETPRIORITY_KMI:-unknown})"
+    okh_emit "- 跳过 Tosya（当前内核 ${_okh_uname} 的 KMI ${TOSYA_KMI:-unknown} 没有唯一匹配的内核模块）"
+    okh_log "skipped tosya: no unique matching KMI module for ${_okh_uname} (KMI=${TOSYA_KMI:-unknown})"
 fi
 if [ "$UPDATE_IOHIDE" = "1" ]; then
     okh_begin_step "$_okh_action I/O Hide"
@@ -663,10 +749,22 @@ else
 fi
 
 if [ "$PATHMASK_REQUIRED" = "1" ]; then
+    if [ "$PATHMASK_CLEAR_DATA" = "1" ]; then
+        if [ -e "$OKH_ADB_DIR/pathmask" ]; then
+            if rm -rf -- "$OKH_ADB_DIR/pathmask" 2>/dev/null && [ ! -e "$OKH_ADB_DIR/pathmask" ]; then
+                okh_emit "- 已按选择清除 PathMask 数据目录 /data/adb/pathmask，随后回退到 ${PATHMASK_PAYLOAD_VERSION}"
+                okh_log "cleared /data/adb/pathmask before rolling back to ${PATHMASK_PAYLOAD_VERSION}"
+            else
+                okh_fatal "无法清除 PathMask 数据目录 /data/adb/pathmask；已停止回退"
+            fi
+        else
+            okh_emit "- 未发现现存 /data/adb/pathmask 数据目录，无需清除"
+        fi
+    fi
     okh_begin_step "$_okh_action PathMask ($PATHMASK_KMI)"
     okh_install_one pathmask "$PATHMASK_REL" "PathMask"
 elif [ "$UPDATE_MODE" = "1" ]; then
-    okh_emit "- 跳过更新 PathMask（未安装、厂商条件不满足或 BL 回锁保护）"
+    okh_emit "- 跳过更新 PathMask（未安装、厂商条件不满足、未同意回退或 BL 回锁保护）"
     okh_log "skipped PathMask update"
 elif [ "$SKIP_ATTESTATION" = "1" ]; then
     okh_emit "- 跳过 PathMask（BL 回锁保护）"
@@ -916,7 +1014,7 @@ okh_emit ""
 okh_emit "=================================================="
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit " 模块更新完成，请重启设备。"
-    okh_emit " 已自动卸载旧 HMA UID Fake，并按 KMI 安装 fgetpriority（不支持则跳过）与 I/O Hide；仅在更新模式手动确认时新装 FuseHide。"
+    okh_emit " 已自动卸载旧 HMA UID Fake，并按唯一匹配 KMI 安装 Tosya（不支持则跳过）与 I/O Hide；仅在更新模式手动确认时新装 FuseHide。"
     okh_emit " 除 TEESimulator 安全项、Zygisk Next 排除列表强制关闭、HMA UID Fake 迁移、FuseHide 迁移/手动安装和用户选择的 MT 配置外，不重写其他配置。"
     if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
         okh_emit " FuseHide 已覆盖安装 Zygisk 版并重新配置；请在重启后确认 LSPosed 中已关闭 FuseHide。"

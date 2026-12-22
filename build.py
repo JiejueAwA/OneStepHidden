@@ -28,18 +28,18 @@ MODULE_NAME = "d3Ck's OneStepHidden"
 MODULE_AUTHOR = "ds & d3Ck"
 DEFAULT_REPO = "JiejueAwA/OneStepHidden"
 UPDATE_BRANCH = "release-meta"
-MT_VERSION = "2.26.12"
-MT_APK_BASENAME = "MT2.26.12.apk"
+MT_VERSION = "2.26.13"
+MT_APK_BASENAME = "MT2.26.13.apk"
 MT_SOURCE = ROOT / "mt" / MT_APK_BASENAME
 MT_ENTRY = f"mt/{MT_APK_BASENAME}"
-MT_SHA256 = "c33d39cc0e4809518b4dad22666cb710537eaf8b77488e81c2d1ca6a51184321"
+MT_SHA256 = "44eb58584727b27161c502b9ced19166121877225ef3e8718904271ffa271058"
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:fix[0-9]*)?$")
 
 REQUIRED_PAYLOAD = {
     "01-zygisksu.zip",
     "02-hma_oss_zygisk.zip",
-    "03-fgetpriority.zip",
+    "03-tosya.zip",
     "10-tee_auto_toolbox.zip",
     "11-zygisk_iohide.zip",
     "04-playintegrityfix.zip",

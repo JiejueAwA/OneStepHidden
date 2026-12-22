@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.6 — 2026-12-22
+
+- **fgetpriority 更换为 Tosya**：内置载荷改为 `03-tosya.zip`（模块 ID `tosya`，v0.7.0-10215，`versionCode=10215`）。旧 `fgetpriority` 会在安装第一步自动写入 `remove` 标记（无需确认；`modules_update/fgetpriority` 也补写），随后在存在唯一匹配 KMI 时安装/更新 Tosya；KMI 不唯一或无匹配（例如 Mi 10 Pro 的 4.19）时跳过，避免进入 Tosya 的 120 秒音量键选 KMI 交互。`selection.env` 记录 `UPDATE_TOSYA`、`TOSYA_KMI`、`TOSYA_SUPPORTED`、`LEGACY_FGETPRIORITY_MARKED`。
+- **PathMask 回滚到 v2.8.3（versionCode 59）**：8 个 KMI 载荷全部换回 2.8.3。仅更新模式、原有 PathMask 安装/厂商/KMI 条件满足且已安装版本高于本包 2.8.3 时，用音量键询问「检测到已安装 PathMask <旧版本>，本包为 2.8.3，是否回退？」；音量加＝回退，音量减/超时＝跳过。确认回退后再询问「是否清除 PathMask 数据后回退？」；音量加＝先删除 `/data/adb/pathmask` 再回退，音量减/超时＝保留数据直接回退。`selection.env` 记录 `PATHMASK_ROLLBACK`、`PATHMASK_CLEAR_DATA`、`PATHMASK_INSTALLED_VERSION`、`PATHMASK_PAYLOAD_VERSION`。已安装版本不高于 2.8.3 时仍按原规则静默更新。
+- **MT 管理器更新到 2.26.13（versionCode 26122081）**：withMT 内置 APK 改为 `mt/MT2.26.13.apk`（SHA-256 `44eb58584727b27161c502b9ced19166121877225ef3e8718904271ffa271058`）；默认版下载地址改为 `https://pan.mt2.cn/apk/26122081`，继续校验固定 SHA-256 后再安装。若已安装官方 `bin.mt.plus` 的 versionCode 低于 26122081，会用 `dumpsys package` 读取版本并提示“更新 MT 管理器并重新配置 MT2 目录”；音量加＝更新并配置（withMT 用包内 APK，默认版下载），音量减/超时＝不更新不改目录。已是最新或共存版仍保持原来的只重新配置、不重装行为。
+- 版本号升级为 `v1.0.6` / `versionCode=10007`；其余 v1.0.5 功能（Zygisk Next 排除列表强制关闭、HMA UID Fake 自动卸载、I/O Hide、TEE_Auto keybox 保护等）保持不变。
+
 ## v1.0.5 — 2026-12-20
 
 - 旧 **HMA UID Fake（`hma-uidfake`）** 已被上游拆分；安装第一步会**无需询问、自动写入 `remove` 标记卸载旧模块**（全新/更新模式均执行，并补写 `modules_update/hma-uidfake/remove`），由两个新模块替代：

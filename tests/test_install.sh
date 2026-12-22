@@ -76,7 +76,7 @@ fi
 case "$base" in
     01-zygisksu.zip) id=zygisksu ;;
     02-hma_oss_zygisk.zip) id=hma_oss_zygisk ;;
-    03-fgetpriority.zip) id=fgetpriority ;;
+    03-tosya.zip) id=tosya ;;
     11-zygisk_iohide.zip) id=zygisk_iohide ;;
     04-playintegrityfix.zip) id=playintegrityfix ;;
     05-tricky_store.zip) id=tricky_store ;;
@@ -131,6 +131,14 @@ if [ "${1:-}" = "install" ]; then
     exit 0
 fi
 printf 'unexpected pm invocation: %s\n' "$*" >> "$MOCK_LOG"
+exit 0
+STUB
+
+cat > "$MOCK_BIN/dumpsys" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-}" = "package" ] && [ "${2:-}" = "bin.mt.plus" ] && grep -qx 'bin.mt.plus' "$MOCK_MT_PACKAGES" 2>/dev/null; then
+    printf '    versionCode=%s minSdk=21 targetSdk=30\n' "${MOCK_MT_VERSION_CODE:-26122081}"
+fi
 exit 0
 STUB
 
@@ -203,11 +211,14 @@ export OKH_LATEST_RELEASE_FILE="$TMP/latest-release.json"
 export OKH_MT_APP_DATA_ROOT="$TMP/mt-appdata"
 export OKH_MT_SDCARD_ROOT="$TMP/sdcard"
 export MOCK_MT_PACKAGES="$TMP/installed-mt-packages"
-export MOCK_MT_DOWNLOAD_SOURCE="$ROOT/mt/MT2.26.12.apk"
+export MOCK_MT_DOWNLOAD_SOURCE="$ROOT/mt/MT2.26.13.apk"
+export MOCK_MT_VERSION_CODE=26122081
 export OKH_VOLUME_TEST_KEY=down
 export OKH_COPYRIGHT_DELAY=0
 export OKH_GUARD_REMOVE_TEST_KEY=down
 export OKH_FUSEHIDE_INSTALL_TEST_KEY=down
+export OKH_PATHMASK_ROLLBACK_TEST_KEY=down
+export OKH_PATHMASK_CLEAR_DATA_TEST_KEY=down
 export OKH_LSPOSED_DB="$TMP/lsposed/modules_config.db"
 export MOCK_LSP_DISABLED_FILE="$TMP/lsp-disabled-marker"
 
@@ -281,6 +292,9 @@ reset_fixture() {
     export OKH_VOLUME_TEST_KEY=down
     export OKH_GUARD_REMOVE_TEST_KEY=down
     export OKH_FUSEHIDE_INSTALL_TEST_KEY=down
+    export OKH_PATHMASK_ROLLBACK_TEST_KEY=down
+    export OKH_PATHMASK_CLEAR_DATA_TEST_KEY=down
+    export MOCK_MT_VERSION_CODE=26122081
     export OKH_ADB_DIR="$TMP/data/adb"
     export OKH_USER_ROOT="$TMP/data"
     mkdir -p "$OKH_ADB_DIR/modules" "$OKH_ADB_DIR/modules_update"
@@ -309,6 +323,7 @@ install_baseline_active() {
     add_active_module zygisksu "Zygisk Next"
     add_active_module hma_oss_zygisk "HMA-OSS Zygisk"
     add_active_module hma-uidfake "HMA UID Fake"
+    add_active_module fgetpriority "fgetpriority"
 }
 
 run_install() {
@@ -333,7 +348,7 @@ echo "== Scenario A: Qualcomm Samsung, android14-6.1, Nomount =="
 reset_fixture samsung samsung 14 '6.1.75-android14-11-g0c3559bcd85-ab14529422'
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "installer exits 0"; else fail "installer exits 0 (rc=$INSTALL_RC)"; tail -n 30 "$TMP/install.out"; fi
-EXPECTED_A="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
+EXPECTED_A="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-tosya.zip 11-zygisk_iohide.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
 if [ "$(ksud_sequence)" = "$EXPECTED_A" ]; then pass "A installs all 11 payloads in the requested order"; else fail "A order: $(ksud_sequence)"; fi
 expect_grep "A install output carries non-sale author-only commercial notice" "$TMP/install.out" '不可贩卖：仅作者可以商用，其他人不可商业使用或贩卖'
 expect_grep "A install output lists all four author aliases" "$TMP/install.out" '本人名号仅限：解决鸭子、解决不了鸭子、d3Ck、鸭子二号铺'
@@ -495,11 +510,11 @@ if [ "$(ksud_sequence)" = "$EXPECTED_B" ]; then pass "B retires old HMA UID Fake
 expect_file "B existing HMA UID Fake is automatically marked for removal without asking" "$OKH_ADB_DIR/modules/hma-uidfake/remove"
 expect_no_file "B HMA UID Fake not installed/updated at runtime" "$OKH_ADB_DIR/modules_update/hma-uidfake"
 expect_grep "B selection records old HMA UID Fake removal" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^LEGACY_HMA_UIDFAKE_MARKED=1$'
-expect_grep "B selection marks fgetpriority unsupported for this KMI" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FGETPRIORITY_SUPPORTED=0$'
-expect_grep "B selection fgetpriority action off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_FGETPRIORITY=0$'
+expect_grep "B selection marks fgetpriority unsupported for this KMI" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TOSYA_SUPPORTED=0$'
+expect_grep "B selection fgetpriority action off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_TOSYA=0$'
 expect_grep "B selection I/O Hide action on" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_IOHIDE=1$'
 expect_file "B I/O Hide staged as replacement" "$OKH_ADB_DIR/modules_update/zygisk_iohide/module.prop"
-expect_grep "B output explains fgetpriority KMI skip" "$TMP/install.out" '跳过 fgetpriority.*没有匹配的内核模块'
+expect_grep "B output explains Tosya KMI skip" "$TMP/install.out" '跳过 Tosya.*没有唯一匹配的内核模块'
 expect_no_grep "B no stale HMA FakeUID low-KMI warning" "$TMP/install.out" '当前内核KMI过低'
 expect_no_file "B Soter compatibility removed" "$OKH_ADB_DIR/tricky_store/soter_forge"
 expect_value "B Soter disabled marker" "$OKH_ADB_DIR/tricky_store/soter_forge_disabled" "1"
@@ -514,7 +529,7 @@ echo "== Scenario C: MediaTek Samsung on android15-6.6 =="
 reset_fixture samsung samsung 15 '6.6.30-android15-8-gdeadbeef' MediaTek MT6989 mt6989
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "C installer exits 0"; else fail "C installer exits 0 (rc=$INSTALL_RC)"; tail -n 25 "$TMP/install.out"; fi
-EXPECTED_C="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 04-playintegrityfix.zip 05-tricky_store.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
+EXPECTED_C="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-tosya.zip 11-zygisk_iohide.zip 04-playintegrityfix.zip 05-tricky_store.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
 if [ "$(ksud_sequence)" = "$EXPECTED_C" ]; then pass "C skips PathMask, installs Printx, and 6.6 selects NoMount"; else fail "C order: $(ksud_sequence)"; fi
 expect_value "C Soter compatibility off by disable marker" "$OKH_ADB_DIR/tricky_store/soter_forge_disabled" "1"
 expect_value "C Soter certs off" "$OKH_ADB_DIR/tricky_store/soter_certs" "off"
@@ -558,7 +573,7 @@ mkdir -p "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
 : > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign_keybox.xml"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "G installer exits 0 under BL-relock guard"; else fail "G rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
-EXPECTED_G="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 08-nomount.zip "
+EXPECTED_G="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-tosya.zip 11-zygisk_iohide.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 08-nomount.zip "
 if [ "$(ksud_sequence)" = "$EXPECTED_G" ]; then pass "G installs ZN/HMA/FuseHide/Printx/mount only (ToolBox protected)"; else fail "G order: $(ksud_sequence)"; fi
 expect_no_file "G TEESimulator not installed" "$OKH_ADB_DIR/modules_update/tricky_store"
 expect_no_file "G PIF not installed" "$OKH_ADB_DIR/modules_update/playintegrityfix"
@@ -647,10 +662,12 @@ printf 'OLD-PIF-PROP\n' > "$OKH_ADB_DIR/pif.prop"
 printf 'OLD-FUSE-SNAPSHOT\n' > "$MEDIADE"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "J update-mode installer exits 0"; else fail "J rc=$INSTALL_RC"; tail -n 35 "$TMP/install.out"; fi
-EXPECTED_J="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
+EXPECTED_J="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-tosya.zip 11-zygisk_iohide.zip 04-playintegrityfix.zip 05-tricky_store.zip android14-6.1_pathmask-ksu.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 08-nomount.zip "
 if [ "$(ksud_sequence)" = "$EXPECTED_J" ]; then pass "J updates installed members including Zygisk FuseHide, Printx and ToolBox"; else fail "J order: $(ksud_sequence)"; fi
 expect_file "J Zygisk FuseHide payload updated normally" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
 expect_file "J installed Printx_Rubbish update marker triggers update mode and is updated" "$OKH_ADB_DIR/modules_update/Printx_Rubbish/module.prop"
+expect_file "J obsolete fgetpriority automatically marked for removal" "$OKH_ADB_DIR/modules/fgetpriority/remove"
+expect_grep "J selection records fgetpriority retirement" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^LEGACY_FGETPRIORITY_MARKED=1$'
 expect_value "J FuseHide active files untouched" "$OKH_ADB_DIR/modules/zygisk_fusehide/old_version_marker" "old-fusehide-version"
 expect_grep "J selection install mode update" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^INSTALL_MODE=update$'
 expect_grep "J selection UPDATE_MODE=1" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_MODE=1$'
@@ -701,7 +718,7 @@ add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 add_active_module hybrid_mount "Hybrid Mount"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "K update-mode installer exits 0"; else fail "K rc=$INSTALL_RC"; tail -n 40 "$TMP/install.out"; fi
-EXPECTED_K="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 04-playintegrityfix.zip 05-tricky_store.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 09-hybrid_mount.zip "
+EXPECTED_K="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-tosya.zip 11-zygisk_iohide.zip 04-playintegrityfix.zip 05-tricky_store.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip 09-hybrid_mount.zip "
 if [ "$(ksud_sequence)" = "$EXPECTED_K" ]; then pass "K updates installed modules including Zygisk FuseHide and ToolBox, skips Xiaomi PathMask"; else fail "K order: $(ksud_sequence)"; fi
 expect_file "K disabled hma-uidfake remains disabled after update" "$OKH_ADB_DIR/modules/hma-uidfake/disable"
 expect_grep "K vendor gate kept off" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^SOTER_ENABLED=0$'
@@ -739,7 +756,7 @@ mkdir -p "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
 : > "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp/auto_sign.pending"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "L update-mode BL guard installer exits 0"; else fail "L rc=$INSTALL_RC"; tail -n 40 "$TMP/install.out"; fi
-EXPECTED_L="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 08-nomount.zip "
+EXPECTED_L="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-tosya.zip 11-zygisk_iohide.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 08-nomount.zip "
 if [ "$(ksud_sequence)" = "$EXPECTED_L" ]; then pass "L updates baseline/FuseHide/Printx/mount under BL guard, skips TEE Auto"; else fail "L order: $(ksud_sequence)"; fi
 expect_no_file "L installed PIF not updated under BL guard" "$OKH_ADB_DIR/modules_update/playintegrityfix"
 expect_no_file "L installed TEESim not updated under BL guard" "$OKH_ADB_DIR/modules_update/tricky_store"
@@ -838,7 +855,7 @@ if [ "$INSTALL_RC" -eq 0 ]; then pass "R lookup failure does not block offline u
 expect_grep "R output warns version gate was skipped" "$TMP/install.out" '跳过版本门禁'
 expect_file "R ReZygisk marked for removal before update" "$OKH_ADB_DIR/modules/rezygisk/remove"
 expect_grep "R selection records ReZygisk conflict" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^CONFLICT_ZYGISK_MODULES=rezygisk$'
-if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "R update continues for installed baseline plus Printx and ToolBox"; else fail "R order: $(ksud_sequence)"; fi
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-tosya.zip 11-zygisk_iohide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "R update continues for installed baseline plus Printx and ToolBox"; else fail "R order: $(ksud_sequence)"; fi
 
 HEX8='[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
 
@@ -849,8 +866,8 @@ run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "S MT install/configure succeeds"; else fail "S rc=$INSTALL_RC"; tail -n 45 "$TMP/install.out"; fi
 expect_grep "S output asks whether to auto-install MT Manager" "$TMP/install.out" '是否自动安装 MT 管理器并配置 MT2 目录'
 expect_grep "S output says default edition downloads APK" "$TMP/install.out" '默认版未内置 APK，正在从 MT 官网下载'
-expect_grep "S default edition downloads to temporary APK" "$MOCK_LOG" '^curl -o .*MT2\.26\.12\.download\.apk$'
-expect_grep "S verified APK is installed with pm" "$MOCK_LOG" '^pm install -r .*MT2\.26\.12\.download\.apk$'
+expect_grep "S default edition downloads to temporary APK" "$MOCK_LOG" '^curl -o .*MT2\.26\.13\.download\.apk$'
+expect_grep "S verified APK is installed with pm" "$MOCK_LOG" '^pm install -r .*MT2\.26\.13\.download\.apk$'
 expect_grep "S MT is stopped before editing preferences" "$MOCK_LOG" '^am force-stop bin\.mt\.plus$'
 MPREFS="$OKH_MT_APP_DATA_ROOT/bin.mt.plus/shared_prefs/bin.mt.plus_preferences.xml"
 expect_file "S MT default preferences written" "$MPREFS"
@@ -937,7 +954,7 @@ mkdir -p "$(dirname "$MEDIADE")"
 printf 'OLD-LSP-SNAPSHOT\n' > "$MEDIADE"
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "W LSPosed-to-Zygisk migration exits 0"; else fail "W rc=$INSTALL_RC"; tail -n 50 "$TMP/install.out"; fi
-EXPECTED_W="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-fgetpriority.zip 11-zygisk_iohide.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip "
+EXPECTED_W="01-zygisksu.zip 02-hma_oss_zygisk.zip 03-tosya.zip 11-zygisk_iohide.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip "
 if [ "$(ksud_sequence)" = "$EXPECTED_W" ]; then pass "W LSPosed-only install gets Zygisk FuseHide in update mode"; else fail "W order: $(ksud_sequence)"; fi
 expect_grep "W output detects LSPosed FuseHide" "$TMP/install.out" '检测到 LSPosed 版 FuseHide'
 expect_file "W Zygisk FuseHide staged for install" "$OKH_ADB_DIR/modules_update/zygisk_fusehide/module.prop"
@@ -1010,11 +1027,11 @@ expect_grep "Y output reports Kill UID Seccomp cleanup" "$TMP/install.out" '检�
 expect_grep "Y old HMA UID Fake removal recorded" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^LEGACY_HMA_UIDFAKE_MARKED=1$'
 expect_file "Y existing HMA UID Fake marked remove in update mode without asking" "$OKH_ADB_DIR/modules/hma-uidfake/remove"
 expect_no_file "Y HMA UID Fake not staged for update" "$OKH_ADB_DIR/modules_update/hma-uidfake"
-expect_grep "Y low-kernel fgetpriority unsupported" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FGETPRIORITY_SUPPORTED=0$'
-expect_grep "Y fgetpriority action off for unsupported KMI" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_FGETPRIORITY=0$'
+expect_grep "Y low-kernel fgetpriority unsupported" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^TOSYA_SUPPORTED=0$'
+expect_grep "Y fgetpriority action off for unsupported KMI" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_TOSYA=0$'
 expect_grep "Y I/O Hide action on" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^UPDATE_IOHIDE=1$'
 expect_file "Y I/O Hide staged as replacement" "$OKH_ADB_DIR/modules_update/zygisk_iohide/module.prop"
-expect_grep "Y output explains fgetpriority KMI skip" "$TMP/install.out" '跳过 fgetpriority.*没有匹配的内核模块'
+expect_grep "Y output explains Tosya KMI skip" "$TMP/install.out" '跳过 Tosya.*没有唯一匹配的内核模块'
 expect_no_grep "Y no stale HMA FakeUID low-KMI warning" "$TMP/install.out" '当前内核KMI过低'
 expect_grep "Y output reports legacy teesim cleanup" "$TMP/install.out" '检测到 JingMatrix TEESimulator（teesim），已标记卸载'
 
@@ -1030,7 +1047,7 @@ mkdir -p "$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
 export OKH_GUARD_REMOVE_TEST_KEY=up
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "Z guard cleanup confirmation path exits 0"; else fail "Z rc=$INSTALL_RC"; tail -n 50 "$TMP/install.out"; fi
-if [ "$(ksud_sequence)" = "03-fgetpriority.zip 11-zygisk_iohide.zip 06-printx_rubbish.zip " ]; then pass "Z guard still skips forbidden modules, adds the two HMA replacements and updates Printx"; else fail "Z order: $(ksud_sequence)"; fi
+if [ "$(ksud_sequence)" = "03-tosya.zip 11-zygisk_iohide.zip 06-printx_rubbish.zip " ]; then pass "Z guard still skips forbidden modules, adds the two HMA replacements and updates Printx"; else fail "Z order: $(ksud_sequence)"; fi
 expect_grep "Z output asks whether to clear mistakenly installed guard-unneeded modules" "$TMP/install.out" '检测到您错误的安装到了伪回锁不需要的模块，是否清除？'
 expect_grep "Z output shows volume-up yes and volume-down no" "$TMP/install.out" '音量加 = 是（标记卸载这些模块）'
 expect_grep "Z selection records installed guard-unneeded modules" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^GUARD_UNNEEDED_MODULES=.*playintegrityfix.*tricky_store.*pathmask.*TEE_Auto-ToolBox'
@@ -1050,7 +1067,7 @@ add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
 export OKH_FUSEHIDE_INSTALL_TEST_KEY=up
 run_install
 if [ "$INSTALL_RC" -eq 0 ]; then pass "AA manual FuseHide install in update mode exits 0"; else fail "AA rc=$INSTALL_RC"; tail -n 50 "$TMP/install.out"; fi
-if [ "$(ksud_sequence)" = "03-fgetpriority.zip 11-zygisk_iohide.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "AA confirmed FuseHide install is added to update sequence with HMA replacements, Printx and ToolBox"; else fail "AA order: $(ksud_sequence)"; fi
+if [ "$(ksud_sequence)" = "03-tosya.zip 11-zygisk_iohide.zip 07-zygisk_fusehide.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "AA confirmed FuseHide install is added to update sequence with HMA replacements, Printx and ToolBox"; else fail "AA order: $(ksud_sequence)"; fi
 expect_grep "AA output asks the requested no-FuseHide question" "$TMP/install.out" '^未检测到零宽修复 是否安装$'
 expect_grep "AA output shows volume-up install and volume-down skip" "$TMP/install.out" '音量加 = 安装'
 expect_grep "AA selection records FuseHide manual install request" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^FUSEHIDE_INSTALL_REQUESTED=1$'
@@ -1063,6 +1080,46 @@ expect_file "AA FuseHide app prefs initialized during manual install" "$APPPREFS
 expect_file "AA FuseHide configured marker written" "$OKH_ADB_DIR/onekeyhidden/fusehide_configured"
 expect_no_file "AA no pending FuseHide reconfigure marker" "$OKH_ADB_DIR/onekeyhidden/fusehide_reconfigure"
 expect_file "AA update_only retained (PIF autopif still skipped)" "$OKH_ADB_DIR/onekeyhidden/update_only"
+
+echo "== Scenario AB: newer installed PathMask -> confirm rollback, then confirm clear data before rollback =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+install_baseline_active
+add_active_module Printx_Rubbish "A-循环清理乱拉屎的文件(夹)"
+add_active_module pathmask "PathMask 路径遮罩"
+printf 'version=2.9.3\nversionCode=63\n' > "$OKH_ADB_DIR/modules/pathmask/module.prop"
+mkdir -p "$OKH_ADB_DIR/pathmask"
+printf 'pathmask-user-data\n' > "$OKH_ADB_DIR/pathmask/sentinel.txt"
+export OKH_PATHMASK_ROLLBACK_TEST_KEY=up
+export OKH_PATHMASK_CLEAR_DATA_TEST_KEY=up
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "AB PathMask rollback with data-clear confirmation exits 0"; else fail "AB rc=$INSTALL_RC"; tail -n 60 "$TMP/install.out"; fi
+if [ "$(ksud_sequence)" = "01-zygisksu.zip 02-hma_oss_zygisk.zip 03-tosya.zip 11-zygisk_iohide.zip android14-6.1_pathmask-ksu.zip 06-printx_rubbish.zip 10-tee_auto_toolbox.zip " ]; then pass "AB confirmed rollback stages PathMask 2.8.3 along with other update members"; else fail "AB order: $(ksud_sequence)"; fi
+expect_grep "AB output asks whether to roll back PathMask" "$TMP/install.out" '检测到已安装 PathMask 2\.9\.3，本包为 2\.8\.3，是否回退？'
+expect_grep "AB output asks whether to clear PathMask data after rollback confirmation" "$TMP/install.out" '是否清除 PathMask 数据后回退？'
+expect_grep "AB selection records rollback confirmation" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_ROLLBACK=1$'
+expect_grep "AB selection records data-clear confirmation" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_CLEAR_DATA=1$'
+expect_grep "AB selection records installed PathMask version" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_INSTALLED_VERSION=2\.9\.3$'
+expect_grep "AB selection records rolled-back payload version" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^PATHMASK_PAYLOAD_VERSION=2\.8\.3$'
+expect_no_file "AB PathMask data directory cleared before rollback" "$OKH_ADB_DIR/pathmask"
+expect_grep "AB rolled-back PathMask payload is 2.8.3" "$OKH_ADB_DIR/modules_update/pathmask/module.prop" '^version=2\.8\.3$'
+
+echo "== Scenario AC: installed MT Manager is older than 2.26.13 -> volume-up updates it and reconfigures =="
+reset_fixture samsung samsung 14 '6.1.75-android14-11-gdeadbeef'
+printf 'bin.mt.plus\n' > "$MOCK_MT_PACKAGES"
+export MOCK_MT_VERSION_CODE=26120347
+export OKH_VOLUME_TEST_KEY=up
+run_install
+if [ "$INSTALL_RC" -eq 0 ]; then pass "AC withMT/default flow for older MT exits 0"; else fail "AC rc=$INSTALL_RC"; tail -n 40 "$TMP/install.out"; fi
+expect_grep "AC output reports installed MT is older than bundled 2.26.13" "$TMP/install.out" '检测到已安装 MT 管理器：bin\.mt\.plus（versionCode 26120347，低于本包 2\.26\.13 / 26122081）'
+expect_grep "AC output offers updating MT Manager and reconfiguring" "$TMP/install.out" '是否更新 MT 管理器并重新配置 MT2 目录'
+expect_grep "AC selection records needs-update" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MT_MANAGER_NEEDS_UPDATE=1$'
+expect_grep "AC selection records installed MT versionCode" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MT_MANAGER_INSTALLED_VERSION_CODE=26120347$'
+expect_grep "AC selection records bundled MT versionCode" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MT_MANAGER_BUNDLED_VERSION_CODE=26122081$'
+expect_grep "AC selection records update-and-configure action" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MT_MANAGER_ACTION=update-configure$'
+expect_grep "AC selection MT result configured after update" "$OKH_ADB_DIR/onekeyhidden/selection.env" '^MT_MANAGER_RESULT=configured$'
+expect_grep "AC default package downloads MT 2.26.13 for the update" "$MOCK_LOG" '^curl -o .*MT2\.26\.13\.download\.apk$'
+expect_grep "AC updated MT 2.26.13 is installed via pm" "$MOCK_LOG" '^pm install -r --user 0 .*MT2\.26\.13\.download\.apk$'
+expect_file "AC MT2 path configured after MT update" "$OKH_MT_APP_DATA_ROOT/bin.mt.plus/shared_prefs/bin.mt.plus_preferences.xml"
 
 printf '\nPASS=%s FAIL=%s\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -79,7 +79,7 @@ check(source_prop.get("versionCode", "").isdigit() and int(source_prop.get("vers
 flat_expected = {
     "01-zygisksu.zip": "zygisksu",
     "02-hma_oss_zygisk.zip": "hma_oss_zygisk",
-    "03-fgetpriority.zip": "fgetpriority",
+    "03-tosya.zip": "tosya",
     "04-playintegrityfix.zip": "playintegrityfix",
     "05-tricky_store.zip": "tricky_store",
     "06-printx_rubbish.zip": "Printx_Rubbish",
@@ -115,12 +115,12 @@ with ZipFile(ROOT / "payload" / "10-tee_auto_toolbox.zip") as archive:
 with ZipFile(ROOT / "payload" / "pathmask" / "android16-6.12_pathmask-ksu.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
 check("id=pathmask" in prop, "PathMask payload is the Android16-6.12 KSU build")
-check(prop.count("version=2.9.3") == 1, "PathMask payload release is 2.9.3")
+check(prop.count("version=2.8.3") == 1, "PathMask payload is rolled back to 2.8.3")
 
-with ZipFile(ROOT / "payload" / "03-fgetpriority.zip") as archive:
+with ZipFile(ROOT / "payload" / "03-tosya.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
-    check("id=fgetpriority" in prop and "version=v0.0.7" in prop, "fgetpriority payload is v0.0.7")
-    check(any(name.startswith("ko/android14-6.1_") for name in archive.namelist()), "fgetpriority payload carries its KMI kernel modules")
+    check("id=tosya" in prop and "version=v0.7.0-10215" in prop, "Tosya payload is v0.7.0-10215")
+    check(any(name.startswith("ko/android14-6.1_") for name in archive.namelist()), "Tosya payload carries its KMI kernel modules")
 
 with ZipFile(ROOT / "payload" / "11-zygisk_iohide.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")

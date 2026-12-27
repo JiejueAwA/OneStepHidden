@@ -33,18 +33,22 @@
 
 | 顺序 | 模块 | 内置版本 | 说明 |
 |---|---|---|---|
-| 1 | Zygisk Next | 1.5.3 (880-22a1bf5) | 后续 Zygisk 模块的基础 |
+| 1 | Zygisk Next | 1.5.3 (903-ee759c9，官方 CI pre-release) | 后续 Zygisk 模块的基础 |
 | 2 | HMA-OSS Zygisk | oss-179 | 其自带安装器会同时尝试安装 HMA-OSS 管理器 APK |
-| 3 | Tosya | v0.7.0-10215 | 替代旧 HMA UID Fake 与旧 fgetpriority；唯一匹配 KMI 时安装，不匹配则跳过 |
-| 4 | I/O Hide | v2.0.1 | 替代旧 HMA UID Fake；Zygisk I/O 隐藏；始终安装/更新 |
+| 3 | Tosya | v0.8.0-okh-10220-dev | 已内置进 onekeyhidden 的 `internal/tosya`；唯一匹配 KMI 时启用，不匹配则跳过 |
+| 4 | I/O Hide | v2.0.1 | 已内置进 onekeyhidden：根目录 `zygisk/arm64-v8a.so` + `iohide.conf`；配置页有总开关和二级设置 |
 | 5 | Play Integrity Fix | v4.10-inject-s | INJECT 版；**BL 回锁保护时跳过** |
 | 6 | TEESimulator-RS | 6.0.41_MapleSU | 仅 arm64；**BL 回锁保护时跳过** |
 | 7 | PathMask | 2.8.3 | **条件安装/更新**，必须匹配 KMI；BL 回锁保护时也跳过 |
 | 8 | Zygisk - FuseHide | 1.243 (243-f6a23c0) | 自动写入两项开关 |
-| 9 | 路径清理 Printx_Rubbish | V1.3.4_Steady (versionCode 22) | **始终安装**；原版 `A-循环清理乱拉屎的文件(夹)`，见下方说明 |
+| 9 | 路径清理 Printx_Rubbish | V1.3.4_Steady (versionCode 22) | 已内置进 onekeyhidden 的 `internal/printx`；始终启用，配置页开关不可关闭 |
 | 10 | TEE_Auto-ToolBox | v1.0（versionCode 20261201） | 通常始终安装/更新；**BL 回锁保护命中时跳过**；只装不配置，由用户自行探索 |
 | 11 | NoMount 或 Hybrid Mount | NoMount v2.4.0 (875) / Hybrid Mount 6.2.6 | **条件选择**，二选一；始终放在最后安装 |
 
+> v1.0.7 已把 Tosya、I/O Hide、Printx_Rubbish 合并为 OneKeyHidden 的内置运行时，不再作为独立子模块安装；首次升级会删除旧 `/data/adb/modules/{tosya,zygisk_iohide,Printx_Rubbish}` 及旧配置数据。下文仍提到这三个旧子模块通过 `ksud module install` 安装的段落，只适用于 v1.0.6 及以前。
+
+
+> **Tosya 自签名源码构建**：从 `Rouyashiki/Tosya` 的 `v0.8.0` tag（commit `5a955e7fc00faa0f4964da5d43cdd1c3098614b0`）拉源码。Viola/tosya-sync 的 module-dir 校验与默认路径均改为 `internal/tosya`；用 NDK r30 重编并 strip 两个用户态程序；9 个 `.ko` 用官方 `ddk-min-20261202` 的 9 套 DDK 环境重建，全部内嵌新 Viola loader digest，最后用一次性 P-521 dev 子密钥（`6E49B609D961AB28891F6985D303152F452AA29B`）重签 manifest（dev profile，`Tosya (Development)`、`v0.8.0-okh-10220-dev`、versionCode 10220）。安装仍生成 `internal/tosya/module.prop.orig`；`post-fs-data.sh`、`service.sh` 直接运行 `internal/tosya` 脚本，不再需要 mount namespace 兼容。
 带「跳过」的步骤不会出现在实际执行中，因此总步骤是动态的。安装第一步会在新旧模式中都**自动标记卸载旧 `hma-uidfake`（无需音量键确认）**，随后由 Tosya 与 I/O Hide 替代；旧 `fgetpriority`（如已安装）也会自动标记卸载，无需音量键确认。HMA-OSS 的桌面管理器应用在全新安装时由其上游安装器正常安装，OneStepHidden 不阻止、不禁用、不卸载它。
 
 ### 安装前的 GitHub 最新 Release 版本门禁
@@ -92,10 +96,17 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 
 ## WebUI（v1.0.7 待发布）
 
-- 模块提供 `webroot/index.html`、`webroot/style.css`、`webroot/app.js`，KernelSU / SukiSU 管理器会显示 **WebUI** 入口；界面采用 Miuix 风格（大圆角卡片、柔和分层、蓝色强调色、浅色/深色自动适配）。
-- 当前唯一的设置项是 **「解锁后自动热重载 PathMask」**，默认**开启**。开关通过 KernelSU WebUI 的 `ksu.exec` 桥接调用 `bin/webui.sh`，配置保存在 `/data/adb/onekeyhidden/webui.conf`：`pathmask_auto_reload=1`（开启）或 `0`（关闭）；缺少文件/键时默认返回 `1`，写入使用临时文件原子替换并保留无关配置行。
-- `bin/webui.sh get pathmask_auto_reload` 与 `set pathmask_auto_reload 0|1` 是白名单接口，拒绝未知键和非法值。
-- 本阶段只完成 WebUI 与开关持久化；每次开机解锁后实际触发 PathMask 热重载的守护逻辑尚未接入。
+- 模块提供 `webroot/index.html`、`webroot/style.css`、`webroot/app.js`，KernelSU / SukiSU 管理器会显示 **WebUI** 入口。界面按 Miuix 官方组件与色板重做：**主页 / 配置 / 设置** 三页；手机端使用底部 GlassNavigationBar，平板/宽屏使用 GlassNavigationRail（展开为左侧 12dp 起始、250dp 宽、20dp 圆角悬浮玻璃面板，收起为顶部居中的 44dp 高、38dp 行高纯文字胶囊，开关占前置槽位、图标隐藏、槽位按标签宽度分配，300ms `cubic-bezier(.4,0,.2,1)`）。底部导航、rail 和主题分段滑块均支持按住拖动、松手选中：指示胶囊按 Miuix 双边缘弹簧（leading `damping .7 / response .4s`，trailing `.75 / .5s`，拖动跟随 `1 / .15s`）连续移动，带同项拖尾拉伸和跨项切换回弹；按住时按 `glassPressScale` 缩小到 0.9。rail 展开态拖动限制在首尾目标行范围内，越界按 25% → 5% → 1% 的 24px 分段阻尼并封顶，松手由弹簧回位。
+- **玻璃材质**：页面使用主题纯色背景（临时验货用 `bg.jpg` 已移除）。所有卡片（主页状态大卡（Frosted Glass 底 + 状态主题色 60% 不透明度遮罩，文字+圆点表达状态）、主页信息卡、配置设置卡、设置页 glass 卡片、主题分段轨道）、底部导航栏、导航 rail 和语言列表统一使用 JS 注入的实时 Frosted Glass（参照 liquid-glass.ybouane.com 的 Frosted Glass 预设）：实时 `backdrop-filter: blur(10px) saturate(125%) brightness(1.03)`、主题 tint 和柔和投影；**不含 6% 缩放折射环、2% 放大、Xiaomi blur80、RGB 色散/彩边，也不带细描边**。全部由浏览器实时采样，不依赖截屏或静态渐变。
+- **主页**：大标题 TopAppBar；Frosted Glass 状态 Card（60% 状态主题色遮罩）显示「工作中 / 已更新但未生效 / 工作异常」及 `vX.X.X 当前已经是最新 / 有新版本 / 检测版本`；信息卡右侧显示当前管理器（SukiSU / KernelSU / KernelSU Next / FinalSU / FolkPatch / APatch / 无法侦测）、管理器版本和内核 KMI（如 `android14-6.1`）。KMI 从 `uname -r` 内核名中的 androidNN 分支和主/次版本识别（不再用内核前缀 + Android release 拼接）；无法识别时直接显示 `uname -r` 原始内核版本。状态、管理器、KMI、kernel 由 `bin/webui.sh status` 读取；版本检测由 `bin/webui.sh update` 查询 GitHub Release，失败或无法比较时显示「检测版本」。
+- **配置**：PathMask 分组副标题与 **「解锁后自动热重载 PathMask」** Switch，默认**开启**。开关通过 KernelSU WebUI 的 `ksu.exec` 桥接调用 `bin/webui.sh`，配置保存在 `/data/adb/onekeyhidden/webui.conf`：`pathmask_auto_reload=1`（开启）或 `0`（关闭）；缺少文件/键时默认返回 `1`，写入使用临时文件原子替换并保留无关配置行。
+- **设置**：GlassTabRow segmented 选择 `浅色 / 深色 / 跟随系统`，该分段指示器同样支持按住左右拖动、松手吸附（与官方 GlassTabRow 一致的双边缘弹簧、同项拖尾拉伸与按压缩小）；GlassDropdownPreference 选择「语言 / language」（标签固定字面文本，不参与 i18n）`跟随系统 / 简体中文 / 繁體中文（香港） / English`。支持中文简繁与英文界面；下拉菜单按 Miuix GlassDropdownPopup 的 `placeGlassDropdownPopup` 规则以行内当前值为锚点弹出（12dp 安全边距、200dp 最小/288dp 最大宽度、内容宽度、44dp 项高、20dp 横向项内边距）。起始矩形取当前值文本的实测宽度 `+2`、高度 `+1`，以文本中心为起点，按官方 arc 双弹簧（当前版本展开尺寸 `damping .8 / .40s`、中心 `.8/.26s`）向左下方展开并带向下回弹；「语言 / language」标题文本保持不动、不淡出不模糊；只有右侧当前值副标题区域（文本和箭头）原地按覆盖进度淡出模糊（10% 开始，85% 完全透明；模糊仅在矩形回到原位时归 0），关闭时原位恢复；按住语言行越过 8px 触摸阈值后可下滑到列表项（命中高亮）并松手选择，直接按住列表项也可拖动选择。`theme_mode=system|light|dark`、`language=system|zh-CN|zh-HK|en` 与 `pathmask_auto_reload` 一同保存在 `webui.conf`。
+- **语言列表动画与滑块**：起始矩形取当前值文本实测宽度 `+2`、高度 `+1`，按 arc 双弹簧向左下方展开并向下回弹；列表动画比之前略慢（open 尺寸 `.40s` / 中心 `.26s`，close 尺寸 `.26s` / 中心 `.40s`）。连续打断时必须等上一轮动画至少走到 `70%`，否则忽略本次请求；列表带跟随选中项和拖动悬停项的滑动指示器。
+- `bin/webui.sh get/set <key> [value]` 是白名单接口，拒绝未知键和非法值；`status` 仅读本地模块状态、已安装包版本与内核，`update` 只在检测最新 Release 时联网。
+- **解锁后 PathMask 自动热重载**：`service.sh` 每次开机启动一次 `bin/pathmask-autoreload.sh` 轻量守护（仅真实 Android、`install.complete` 存在时）。它等 `sys.boot_completed=1` 后，以 `sys.user.0.ce_available=true`（首次解锁后凭据加密存储可用；失败时回退读取 WMS 的 `showing=false`）判定首次解锁，再执行与 PathMask 官方 WebUI「保存并热重载」相同的命令序列：清除 `load_fail_count` / `load_fail_reason` / `scene_debugfs_watch.stop`，`procguard.conf=1` 时先卸载 `procguard`，`rmmod pathmask` 后以 `PATHMASK_RESET_FAIL_GUARD=1 PATHMASK_IGNORE_FAIL_GUARD=1 PATHMASK_INITIAL_DELAY_SECONDS=0 PATHMASK_WAIT_SECONDS=5` 执行 PathMask 的 `service.sh`；不重写任何 PathMask 配置。开关为 `pathmask_auto_reload=0`、PathMask 缺失/禁用、设置中途关闭时安静跳过或取消；同一 boot_id 写入 `pathmask_autoreload.state` 后不重复触发，结果记录在 `install.log` 与 `pathmask_autoreload.last.log`。
+
+- **配置页功能内置**：一级「配置」页新增「功能」分区。I/O Hide 开关直接写 `iohide.conf` 的 `enabled`（`webui.sh get/set iohide_enabled`）；Tosya 开关写 `webui.conf` 的 `tosya_enabled`（0 时 post-fs-data/service 均不加载或启动内置 Tosya）；「循环清理」常驻开启，禁用不可点。未安装 PathMask 时自动热重载开关永久禁用并显示「未安装 PathMask · 无法开启」；没有匹配 KMI 时 Tosya 开关同样无法开启。卡片下方二级入口为「IO hide设置」「Tosya设置」。
+- **设置子页与动效**：I/O Hide 子页按 OneKeyHidden 的 Miuix 色调与 Frosted Glass 卡片重排，保留提交/重载/日志；「数值」的模式选择与语言列表共用同一套玻璃下拉控件（相同样式、双弹簧圆弧展开、值文字淡出模糊、指针拖动选择及 70% 可反向阈值）；I/O Hide 的 HTML 已直接并入主 index（`#iohideApp`），不再使用 iframe，页面背景透明。Tosya 子页显示版本、KMI、同步状态与 sync 日志尾。切换一级页时旧页立即隐藏（不参与、无淡出/模糊），仅对新页的 `.content` 层用 Web Animations 从 105% 收到 100%。手机底栏、平板 rail 和侧栏是 `.content` 的兄弟实时 DOM 层，不进入该 transform，也不经过 View Transition 快照；缩放期间可继续点击/拖动切页，无冷却，毛玻璃由实时 backdrop-filter 保持。PathMask 开关行去掉图标以统一行样式。`touch-action:none` 补齐到分段轨道、语言触发器/选项列表和 rail，修复触摸拖动不生效。
 
 ### TEE_Auto-ToolBox
 
@@ -122,8 +133,8 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 - **其余缺失模块不补装**：除上述明确例外外，旧环境没装的模块不会因为新版本包带了它就补装；本包没带某个已安装模块，也不会删除它，保持原版本。
 - **FuseHide 更新与 LSPosed→Zygisk 迁移**：如果检测到已启用的 **LSPosed/libxposed 版 FuseHide**，更新模式会覆盖安装内置的 **Zygisk 版 FuseHide**，在 LSPosed 数据库中关闭 `io.github.xiaotong6666.fusehide`，移除 Zygisk 版的 `lsp_scope_enabled` 与自禁用 `disable` 标记以重新启用它，并**重新写入 FuseHide 隐藏配置/快照**；如果检测到的是已安装的 **Zygisk 版 FuseHide**（且没有启用 LSPosed 版），就正常更新其模块包并保留现有配置；两者都没有时，更新模式会用音量键询问“未检测到零宽修复 是否安装”：音量加＝安装 Zygisk 版并做初始配置，音量减＝跳过，超时或读不到按键按跳过；详见下方「FuseHide 的 LSPosed → Zygisk 迁移、正常更新与手动安装」。
 - **只更新模块包，不重新配置（安全例外：强制关闭 TEESimulator 启动自动更新；强制关闭 Zygisk Next 排除列表；卸载旧 HMA UID Fake 与旧 fgetpriority 并安装 Tosya / I/O Hide；用户主动选“是”的 MT 配置；LSPosed→Zygisk 的 FuseHide 迁移）**：更新模式不改 Zygisk Next 的 `memory_type`、不写 keybox、不改 Soter 开/关、不写 `pif.prop`；但无论更新还是全新都强制把 `/data/adb/zygisksu/denylist_enforce` 与 `denylist_policy` 写为 `0`。普通 Zygisk FuseHide 更新也不重写 FuseHide 快照。LSPosed→Zygisk 迁移会重新配置 FuseHide；若安装时无法写到 MediaProvider 目标，会留下 `fusehide_reconfigure` 标记，让 `post-fs-data.sh` 在 `update_only` 仍存在时也开机前重试一次。写入 `update_only` 标记后，`service.sh` 不启动 PIF `autopif`。旧的一次性标记原样保留，`install.complete` 仅在最后刷新时间。若本次更新了 TEESimulator，会额外把 `keybox_update.conf` 合并为 `enabled=0`，其余键保留；MT 管理器设置只在开头音量键选“是”后才会写入新的 `mt2_path`，选“否”完全不动；详见对应小节。
-- **厂商与 KMI 条件继续生效**：PIF/TEESimulator 只要已安装且未被 BL 回锁保护跳过就更新；PathMask 必须已安装、厂商符合（非小米/红米且非联发科）且更新包含匹配 KMI 的载荷才更新。若已安装 PathMask 但当前更新包没有本机 KMI 的载荷，只警告并保持旧版 PathMask，不中断其他模块更新（全新安装遇到此情况仍然会在预检阶段报错）。路径清理 Printx_Rubbish 不受厂商/KMI 条件限制；TEE_Auto-ToolBox 只在 BL 回锁保护命中时跳过，不受厂商/KMI 条件限制。
-- **挂载元模块不切换**：已安装 NoMount 就只更新 NoMount，已安装 Hybrid Mount 就只更新 Hybrid Mount；不会因为新包/当前内核分界改选而装上另一套元模块，未安装任何挂载元模块也不会在更新模式新增。
+- **厂商与 KMI 条件继续生效**：PIF/TEESimulator 只要已安装且未被 BL 回锁保护跳过就更新；PathMask 必须已安装、厂商符合（非小米/红米且非联发科）且更新包含匹配 KMI 的载荷才更新。若当前包没有本机 KMI 的 PathMask 载荷，只警告并跳过 PathMask（更新模式保持旧版，不中断其他模块）；全新安装同样只跳过 PathMask 并继续安装其余模块。路径清理 Printx_Rubbish 不受厂商/KMI 条件限制；TEE_Auto-ToolBox 只在 BL 回锁保护命中时跳过，不受厂商/KMI 条件限制。
+- **挂载元模块不切换**：已安装 NoMount 就只更新 NoMount，已安装 Hybrid Mount 就只更新 Hybrid Mount；不会因为新包/当前内核分界改选而装上另一套元模块，未安装任何挂载元模块也不会在更新模式新增。若准备安装/更新的 NoMount 载荷里没有当前 KMI 的内核模块（`.ko`），也直接跳过 NoMount、其余模块继续，不会改用 Hybrid Mount。
 - **禁用状态保留**：被 `disable` 的已安装模块更新后重新写回 `disable` 标记；Pending remove（有 `remove` 标记）不算已安装、不更新。唯一例外是 LSPosed→Zygisk 的 FuseHide 迁移：若 Zygisk FuseHide 之前是被上游 LSP 仲裁自动写入 `disable`，迁移会在关闭 LSPosed 后清掉该标记重新启用它。
 - **伪回锁保护依旧保留**：BL 回锁保护命中时，已安装的 PIF、TEESimulator、PathMask、TEE_Auto-ToolBox **也不会被更新**（TEE Auto 的自动 keybox 还会被停用）；Zygisk Next（排除列表仍强制关闭）、HMA-OSS Zygisk、Tosya/I/O Hide 替代模块、FuseHide（含其 LSPosed→Zygisk 迁移）、Printx_Rubbish、已安装的挂载元模块仍照更新/安装。此时 `selection.env` 中 `SKIP_ATTESTATION=1`，并写入 `attestation_skipped`/`update_only`。
 
@@ -215,7 +226,7 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 
 已安装版本不高于 2.8.3 时仍按原规则静默更新，不弹上述询问。`selection.env` 的 `PATHMASK_ROLLBACK`、`PATHMASK_CLEAR_DATA`、`PATHMASK_INSTALLED_VERSION`、`PATHMASK_PAYLOAD_VERSION` 记录选择结果。
 
-如果本机需要 PathMask，但没有匹配 KMI 的内置包，安装器会在**安装任何子模块之前**报错停止。可用 `/data/adb/onekeyhidden.conf` 的 `PATHMASK_KMI_OVERRIDE=android14-6.1` 显式指定（仅建议在你确认内核 ABI 匹配时使用）。
+如果本机需要 PathMask，但没有匹配 KMI 的内置包，安装器会发出警告并**跳过 PathMask**，继续安装其余模块（`PATHMASK_REQUIRED=0`、`PATHMASK_KMI=`）。可用 `/data/adb/onekeyhidden.conf` 的 `PATHMASK_KMI_OVERRIDE=android14-6.1` 显式指定（仅建议在你确认内核 ABI 匹配时使用）。
 
 ### NoMount / Hybrid Mount 的内核分界
 
@@ -224,6 +235,8 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 - 内核 `>= 5.10` → NoMount (`nomount`)
 - 内核 `< 5.10` → Hybrid Mount (`hybrid_mount`)
 - 比较的是内核数字主/次版本，不是字符串；`6.10` 比 `6.6` 大。
+
+NoMount 的 LKM 名称带 KMI；如果内置 `08-nomount.zip` 缺少当前 KMI 的 `.ko`，安装器会在调用 `ksud` 前跳过 NoMount（不会触发其上游安装器的 abort），`selection.env` 记 `MOUNT_SELECTION=none`。Tosya 同样只在 KMI 唯一匹配时安装，否则跳过。Hybrid Mount 由自身处理多种后端，不在此 KMI 跳过规则内。
 
 如果想把分界改为例如 6.6，在**再次刷入前**创建 `/data/adb/onekeyhidden.conf`：
 

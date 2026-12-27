@@ -1,0 +1,8 @@
+id=tosya
+name=Tosya (Development)
+version=v0.8.0-okh-10220-dev
+versionCode=10220
+author=Rouyashiki Developers
+description=Kernel-level app hiding companion for Hide My Applist (HMA / HMA-OSS)
+actionIcon=icon.png
+updateJson=https://tosyaupdates.rouyashiki.org/update.json

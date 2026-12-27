@@ -383,6 +383,68 @@ fi
 assert_eq "WebUI helper script reads setting" "$(OKH_WEBUI_CONFIG="$WEBUI_CFG" sh "$ROOT/src/bin/webui.sh" get pathmask_auto_reload)" "1"
 OKH_WEBUI_CONFIG="$WEBUI_CFG" sh "$ROOT/src/bin/webui.sh" set pathmask_auto_reload 0
 assert_eq "WebUI helper script writes setting" "$(OKH_WEBUI_CONFIG="$WEBUI_CFG" sh "$ROOT/src/bin/webui.sh" get pathmask_auto_reload)" "0"
+assert_eq "WebUI theme setting defaults to system" "$(okh_webui_setting_get theme_mode)" "system"
+assert_eq "WebUI language setting defaults to system" "$(okh_webui_setting_get language)" "system"
+okh_webui_setting_set theme_mode dark
+assert_eq "WebUI theme setting writes dark" "$(okh_webui_setting_get theme_mode)" "dark"
+okh_webui_setting_set language zh-HK
+assert_eq "WebUI language setting writes zh-HK" "$(okh_webui_setting_get language)" "zh-HK"
+if okh_webui_setting_set theme_mode blue >/dev/null 2>&1; then fail "WebUI theme setting rejects invalid value"; else pass "WebUI theme setting rejects invalid value"; fi
+if okh_webui_setting_set language fr >/dev/null 2>&1; then fail "WebUI language setting rejects invalid value"; else pass "WebUI language setting rejects invalid value"; fi
+
+WEBUI_MODDIR="$TMPD/webui-module"
+mkdir -p "$WEBUI_MODDIR/bin" "$TMPD/webui-state" "$TMPD/webui-bin"
+cp "$ROOT/src/bin/webui.sh" "$ROOT/src/bin/common.sh" "$WEBUI_MODDIR/bin/"
+cp "$ROOT/src/module.prop" "$WEBUI_MODDIR/module.prop"
+: > "$TMPD/webui-state/install.complete"
+cat > "$TMPD/webui-bin/pm" <<'STUB'
+#!/bin/sh
+if [ "$1" = "list" ] && [ "$2" = "packages" ]; then
+    [ -n "${MOCK_WEBUI_NO_PACKAGES:-}" ] || printf 'package:com.sukisu.ultra\n'
+fi
+STUB
+cat > "$TMPD/webui-bin/dumpsys" <<'STUB'
+#!/bin/sh
+if [ "$1" = "package" ] && [ "$2" = "com.sukisu.ultra" ]; then
+    printf '    versionName=3.0.0-r1 (35167-7)\n'
+fi
+STUB
+cat > "$TMPD/webui-bin/uname" <<'STUB'
+#!/bin/sh
+if [ "$1" = "-r" ]; then printf '4.19.157-moon-gc20580e39\n'; else printf 'Linux\n'; fi
+STUB
+cat > "$TMPD/webui-bin/getprop" <<'STUB'
+#!/bin/sh
+if [ "$1" = "ro.build.version.release" ]; then printf '15\n'; else printf '\n'; fi
+STUB
+chmod +x "$TMPD/webui-bin/pm" "$TMPD/webui-bin/dumpsys" "$TMPD/webui-bin/uname" "$TMPD/webui-bin/getprop"
+WEBUI_STATUS=$(PATH="$TMPD/webui-bin:$PATH" OKH_STATE_DIR="$TMPD/webui-state" sh "$WEBUI_MODDIR/bin/webui.sh" status)
+assert_eq "WebUI status detects working state" "$(printf '%s\n' "$WEBUI_STATUS" | grep '^state=')" "state=working"
+assert_eq "WebUI status detects SukiSU manager" "$(printf '%s\n' "$WEBUI_STATUS" | grep '^manager=')" "manager=sukisu"
+assert_eq "WebUI status reads SukiSU versionName" "$(printf '%s\n' "$WEBUI_STATUS" | grep '^manager_version=')" "manager_version=v3.0.0-r1 (35167-7)"
+assert_eq "WebUI status leaves KMI empty when the kernel name has no branch" "$(printf '%s\n' "$WEBUI_STATUS" | grep '^kmi=')" "kmi="
+assert_eq "WebUI status exposes the raw kernel name for fallback display" "$(printf '%s\n' "$WEBUI_STATUS" | grep '^kernel=')" "kernel=4.19.157-moon-gc20580e39"
+cat > "$TMPD/webui-bin/uname" <<'STUB'
+#!/bin/sh
+if [ "$1" = "-r" ]; then printf '6.1.75-android14-11-gdeadbeef\n'; else printf 'Linux\n'; fi
+STUB
+chmod +x "$TMPD/webui-bin/uname"
+WEBUI_STATUS_KERNEL=$(PATH="$TMPD/webui-bin:$PATH" OKH_STATE_DIR="$TMPD/webui-state" sh "$WEBUI_MODDIR/bin/webui.sh" status)
+assert_eq "WebUI status identifies KMI from the kernel name android branch" "$(printf '%s\n' "$WEBUI_STATUS_KERNEL" | grep '^kmi=')" "kmi=android14-6.1"
+assert_eq "WebUI status exposes the kernel name alongside KMI" "$(printf '%s\n' "$WEBUI_STATUS_KERNEL" | grep '^kernel=')" "kernel=6.1.75-android14-11-gdeadbeef"
+assert_eq "WebUI status reports unknown manager when no package matches" "$(PATH="$TMPD/webui-bin:$PATH" MOCK_WEBUI_NO_PACKAGES=1 OKH_STATE_DIR="$TMPD/webui-state" sh "$WEBUI_MODDIR/bin/webui.sh" status | grep '^manager=')" "manager=unknown"
+: > "$WEBUI_MODDIR/update"
+assert_eq "WebUI status reports pending update when module has update marker" "$(PATH="$TMPD/webui-bin:$PATH" OKH_STATE_DIR="$TMPD/webui-state" sh "$WEBUI_MODDIR/bin/webui.sh" status | grep '^state=')" "state=pending"
+rm -f "$WEBUI_MODDIR/update"
+printf 'disable' > "$WEBUI_MODDIR/disable"
+assert_eq "WebUI status reports error for disabled module" "$(PATH="$TMPD/webui-bin:$PATH" OKH_STATE_DIR="$TMPD/webui-state" sh "$WEBUI_MODDIR/bin/webui.sh" status | grep '^state=')" "state=error"
+rm -f "$WEBUI_MODDIR/disable"
+printf '{"tag_name":"v9.9.9"}\n' > "$TMPD/latest.json"
+assert_eq "WebUI update check reports available version" "$(PATH="$TMPD/webui-bin:$PATH" OKH_STATE_DIR="$TMPD/webui-state" OKH_LATEST_RELEASE_FILE="$TMPD/latest.json" sh "$WEBUI_MODDIR/bin/webui.sh" update | grep '^relation=')" "relation=available"
+printf '{"tag_name":"v1.0.7"}\n' > "$TMPD/latest.json"
+assert_eq "WebUI update check reports latest for current version" "$(PATH="$TMPD/webui-bin:$PATH" OKH_STATE_DIR="$TMPD/webui-state" OKH_LATEST_RELEASE_FILE="$TMPD/latest.json" sh "$WEBUI_MODDIR/bin/webui.sh" update | grep '^relation=')" "relation=latest"
+printf '{"message":"unreachable"}\n' > "$TMPD/latest.json"
+assert_eq "WebUI update check reports unknown when no latest tag is available" "$(PATH="$TMPD/webui-bin:$PATH" OKH_STATE_DIR="$TMPD/webui-state" OKH_LATEST_RELEASE_FILE="$TMPD/latest.json" sh "$WEBUI_MODDIR/bin/webui.sh" update | grep '^relation=')" "relation=unknown"
 
 printf '\nPASS=%s FAIL=%s\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -71,6 +71,23 @@ okh_force_zygisk_denylist_off() {
 okh_webui_setting_default() {
     case "$1" in
         pathmask_auto_reload) printf '1\n' ;;
+        tosya_enabled) printf '1\n' ;;
+        pif_enabled) printf '1\n' ;;
+        ts_enabled) printf '1\n' ;;
+        theme_mode) printf 'system\n' ;;
+        language) printf 'system\n' ;;
+        *) return 1 ;;
+    esac
+}
+
+okh_webui_setting_valid() {
+    case "$1:$2" in
+        pathmask_auto_reload:0|pathmask_auto_reload:1) return 0 ;;
+        tosya_enabled:0|tosya_enabled:1) return 0 ;;
+        pif_enabled:0|pif_enabled:1) return 0 ;;
+        ts_enabled:0|ts_enabled:1) return 0 ;;
+        theme_mode:system|theme_mode:light|theme_mode:dark) return 0 ;;
+        language:system|language:zh-CN|language:zh-HK|language:en) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -81,9 +98,10 @@ okh_webui_setting_get() {
     if [ -r "$OKH_WEBUI_CONFIG" ]; then
         _okh_webui_line=$(grep -E "^${_okh_webui_key}=" "$OKH_WEBUI_CONFIG" 2>/dev/null | tail -n 1)
         _okh_webui_value=${_okh_webui_line#*=}
-        case "$_okh_webui_value" in
-            0|1) printf '%s\n' "$_okh_webui_value"; return 0 ;;
-        esac
+        if okh_webui_setting_valid "$_okh_webui_key" "$_okh_webui_value"; then
+            printf '%s\n' "$_okh_webui_value"
+            return 0
+        fi
     fi
     printf '%s\n' "$_okh_webui_default"
 }
@@ -92,10 +110,7 @@ okh_webui_setting_set() {
     _okh_webui_key=$1
     _okh_webui_value=$2
     okh_webui_setting_default "$_okh_webui_key" >/dev/null || return 1
-    case "$_okh_webui_value" in
-        0|1) ;;
-        *) return 1 ;;
-    esac
+    okh_webui_setting_valid "$_okh_webui_key" "$_okh_webui_value" || return 1
     _okh_webui_dir=${OKH_WEBUI_CONFIG%/*}
     mkdir -p "$_okh_webui_dir" || return 1
     _okh_webui_tmp="${OKH_WEBUI_CONFIG}.okh.tmp.$$"
@@ -581,6 +596,20 @@ okh_kernel_major_minor() {
     printf '%s' "$1" | tr -d '\r' | sed -n 's/^\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p' | head -n 1
 }
 
+# True when the supplied uname is older than Linux 5.10. Unknown formats are
+# treated as not blocked so a missing/odd test host never locks the UI.
+okh_kernel_is_legacy() {
+    _okh_legacy_mm=$(okh_kernel_major_minor "${1:-}")
+    [ -n "$_okh_legacy_mm" ] || return 1
+    _okh_legacy_maj=${_okh_legacy_mm%% *}
+    _okh_legacy_min=${_okh_legacy_mm#* }
+    if [ "$_okh_legacy_maj" -lt 5 ] ||
+        { [ "$_okh_legacy_maj" -eq 5 ] && [ "$_okh_legacy_min" -lt 10 ]; }; then
+        return 0
+    fi
+    return 1
+}
+
 okh_mount_for_kernel() {
     _okh_kernel=$(okh_kernel_major_minor "$1")
     _okh_threshold=$(okh_kernel_major_minor "$2")
@@ -649,6 +678,10 @@ okh_find_module_file() {
             return 0
         fi
     done
+    if [ "$_okh_id" = "playintegrityfix" ] && [ -f "$OKH_HOME/pif/$_okh_rel" ]; then
+        printf '%s\n' "$OKH_HOME/pif/$_okh_rel"
+        return 0
+    fi
     return 1
 }
 
@@ -813,6 +846,13 @@ okh_volume_key_choice() {
     return 0
 }
 
+okh_mt_current_path() {
+    _okh_mt_path_pkg=$1
+    _okh_mt_path_prefs="$OKH_MT_APP_DATA_ROOT/$_okh_mt_path_pkg/shared_prefs/${_okh_mt_path_pkg}_preferences.xml"
+    [ -f "$_okh_mt_path_prefs" ] || return 0
+    sed -n 's#.*<string name="mt2_path">\(.*\)</string>.*#\1#p' "$_okh_mt_path_prefs" 2>/dev/null | head -n 1
+}
+
 # Ask after the release-version gate but before touching any module state.
 # Sets MT_MANAGER_BEFORE (0/1), MT_MANAGER_PACKAGE, MT_MANAGER_ACTION and
 # MT_MANAGER_CHOICE. Actual install/configuration happens later at the end.
@@ -823,6 +863,7 @@ okh_prompt_mt_manager() {
     MT_MANAGER_CHOICE=no
     MT_MANAGER_NEEDS_UPDATE=0
     MT_MANAGER_INSTALLED_VERSION_CODE=""
+    MT_MANAGER_DECISION_NEW=""
     if MT_MANAGER_PACKAGE=$(okh_detect_mt_manager); then
         MT_MANAGER_BEFORE=1
         MT_MANAGER_INSTALLED_VERSION_CODE=$(okh_mt_installed_version_code "$MT_MANAGER_PACKAGE") || MT_MANAGER_INSTALLED_VERSION_CODE=""
@@ -832,6 +873,21 @@ okh_prompt_mt_manager() {
         fi
     else
         MT_MANAGER_PACKAGE=""
+    fi
+
+    if [ "$MT_MANAGER_BEFORE" = "1" ]; then
+        _okh_mt_path=$(okh_mt_current_path "$MT_MANAGER_PACKAGE")
+        if [ -n "$_okh_mt_path" ] && [ "$_okh_mt_path" != "/sdcard/MT2" ]; then
+            okh_emit "- MT 管理器已使用自定义 MT2 目录（$_okh_mt_path），跳过询问"
+            return 0
+        fi
+    fi
+    if [ -f "$OKH_STATE_DIR/mt_manager_choice" ]; then
+        _okh_mt_remembered=$(sed -n '1p' "$OKH_STATE_DIR/mt_manager_choice" 2>/dev/null | tr -d '\r')
+        if [ -n "$_okh_mt_remembered" ]; then
+            okh_emit "- 已记住上次 MT 管理器选择（$_okh_mt_remembered），跳过询问"
+            return 0
+        fi
     fi
 
     okh_emit ""
@@ -885,6 +941,9 @@ okh_prompt_mt_manager() {
             okh_emit "! 当前安装环境无法读取音量键，按否处理（可先装好 MT 管理器再重刷）"
             ;;
     esac
+    if [ "$MT_MANAGER_CHOICE" != "yes" ]; then
+        MT_MANAGER_DECISION_NEW=$MT_MANAGER_CHOICE
+    fi
 }
 
 okh_generate_mt2_path() {
@@ -1117,6 +1176,7 @@ okh_apply_mt_manager_choice() {
     fi
     MT2_PATH_SELECTED=$_okh_path
     MT_MANAGER_RESULT=configured
+    printf 'yes\n' > "$OKH_STATE_DIR/mt_manager_choice" 2>/dev/null || true
     okh_emit "- MT2 目录已设置：$_okh_path"
     okh_emit "- 请重新打开 MT 管理器查看新的默认文件目录（原目录旧文件不会自动搬移）"
     okh_log "MT2 path configured package=$_okh_pkg path=$_okh_path"
@@ -1161,5 +1221,77 @@ okh_restore_tee_auto_keybox() {
         okh_emit "- 伪回锁保护已解除：恢复 TEE_Auto-ToolBox 的 $_okh_changed 个自动 keybox 状态文件"
         okh_log "BL relock guard cleared: restored TEE_Auto-ToolBox auto keybox state files=$_okh_changed"
     fi
+    return 0
+}
+
+# The PIF and FuseHide Zygisk entries cannot coexist inside the main
+# onekeyhidden/zygisk/arm64-v8a.so slot (I/O Hide already occupies it).
+# Zygisk Next scans every top-level modules directory for zygisk/<abi>.so,
+# regardless of whether module.prop exists. These dot-prefixed, metadata-less
+# helper directories are therefore loaded by Zygisk Next but ignored by
+# KernelSU's module list (verified against ksud module list).
+okh_sync_embedded_backends() {
+    if [ -d "$OKH_MODULES_DIR/.okh-pif-zygisk" ]; then
+        if [ -f "$OKH_STATE_DIR/attestation_skipped" ] ||
+            [ "$(okh_webui_setting_get pif_enabled 2>/dev/null)" = "0" ]; then
+            : > "$OKH_MODULES_DIR/.okh-pif-zygisk/disable" 2>/dev/null || true
+        else
+            rm -f "$OKH_MODULES_DIR/.okh-pif-zygisk/disable" 2>/dev/null || true
+        fi
+    fi
+    return 0
+}
+
+okh_install_embedded_backends() {
+    _okh_pif_helper="$OKH_MODULES_DIR/.okh-pif-zygisk"
+    _okh_fuse_helper="$OKH_MODULES_DIR/.okh-fusehide-zygisk"
+    rm -rf "$_okh_pif_helper" "$_okh_fuse_helper" 2>/dev/null || true
+    mkdir -p "$_okh_pif_helper/zygisk" \
+        "$_okh_fuse_helper/zygisk" "$_okh_fuse_helper/lib/arm64-v8a" "$_okh_fuse_helper/dex" || return 1
+
+    if [ -f "$OKH_HOME/pif/zygisk/arm64-v8a.so" ]; then
+        cp -f "$OKH_HOME/pif/zygisk/arm64-v8a.so" "$_okh_pif_helper/zygisk/arm64-v8a.so" || return 1
+        chmod 0644 "$_okh_pif_helper/zygisk/arm64-v8a.so" 2>/dev/null || true
+    fi
+    if [ -f "$OKH_HOME/fusehide/zygisk/arm64-v8a.so" ]; then
+        cp -f "$OKH_HOME/fusehide/zygisk/arm64-v8a.so" "$_okh_fuse_helper/zygisk/arm64-v8a.so" || return 1
+        cp -f "$OKH_HOME/fusehide/lib/arm64-v8a/libfusehide.so" "$_okh_fuse_helper/lib/arm64-v8a/libfusehide.so" || return 1
+        cp -f "$OKH_HOME/fusehide/dex/injected.dex" "$_okh_fuse_helper/dex/injected.dex" || return 1
+        chmod 0644 "$_okh_fuse_helper/zygisk/arm64-v8a.so" \
+            "$_okh_fuse_helper/lib/arm64-v8a/libfusehide.so" \
+            "$_okh_fuse_helper/dex/injected.dex" 2>/dev/null || true
+    fi
+    if [ -d "$OKH_HOME/ts" ]; then
+        for _okh_ts_exec in service.sh hide_bootloader.sh daemon inject supervisor \
+            resetprop core/webui.sh core/compat.sh; do
+            chmod 0755 "$OKH_HOME/ts/$_okh_ts_exec" 2>/dev/null || true
+        done
+    fi
+    chmod 0755 "$OKH_HOME/emulated-soft-reboot.sh" "$OKH_HOME/bin/pid_wrap" 2>/dev/null || true
+    okh_sync_embedded_backends
+    # KernelSU only relabels real modules (directories with module.prop).
+    # Zygote cannot open the helper's dex/lib from the inherited adb_data_file
+    # context, so give these metadata-less Zygisk entries the same context a
+    # normal module directory receives.
+    if command -v chcon >/dev/null 2>&1; then
+        chcon -R u:object_r:system_file:s0 "$_okh_pif_helper" "$_okh_fuse_helper" 2>/dev/null || true
+    fi
+    return 0
+}
+
+# Retire the standalone modules once their backends have been embedded.
+# Gated to the real /data/adb tree so the install tests can keep exercising
+# the legacy payload flow with a disposable fake root.
+okh_retire_embedded_source_modules() {
+    [ "$OKH_ADB_DIR" = "/data/adb" ] || return 0
+    for _okh_retired_id in playintegrityfix zygisk_fusehide tricky_store; do
+        for _okh_retired_root in "$OKH_MODULES_DIR" "$OKH_MODULES_UPDATE_DIR" "$OKH_ADB_DIR/ksu/modules"; do
+            _okh_retired_dir="$_okh_retired_root/$_okh_retired_id"
+            if [ -e "$_okh_retired_dir" ]; then
+                : > "$_okh_retired_dir/remove" 2>/dev/null || true
+                rm -rf -- "$_okh_retired_dir" 2>/dev/null || true
+            fi
+        done
+    done
     return 0
 }

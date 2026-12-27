@@ -1,86 +1,999 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="system">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#f6f6f8" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#f4f4f7" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-    <title>OneStepHidden · 设置</title>
+    <title>OneStepHidden</title>
     <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-    <main class="page">
-        <header class="hero">
-            <div class="hero-topline">
-                <span class="eyebrow">KernelSU · SukiSU</span>
-                <span class="version-chip" id="moduleVersion">OneStepHidden</span>
+    <div class="app-shell" id="appShell">
+        <aside class="glass-rail" id="navigationRail" aria-label="主导航">
+            <div class="rail-head">
+                <button class="rail-toggle" id="railToggle" type="button" aria-label="折叠或展开导航栏">
+                    <svg viewBox="0 0 24 24"><path d="M15.4 5.6 8.9 12l6.5 6.4L17 17l-5-5 5-5-1.6-1.4Z"/></svg>
+                </button>
             </div>
-            <h1>OneStepHidden</h1>
-            <p class="hero-subtitle">设置与功能开关</p>
-        </header>
+            <nav class="rail-nav" aria-label="主导航">
+                <span class="nav-indicator rail-indicator" id="railIndicator" aria-hidden="true"></span>
+                <button class="nav-item is-active" type="button" data-nav="home" aria-current="page">
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.2 3 10.5v9.3c0 .7.5 1.2 1.2 1.2h5.3v-6.2h5v6.2h5.3c.7 0 1.2-.5 1.2-1.2v-9.3L12 3.2Z"/></svg></span>
+                    <span class="nav-label" data-i18n="nav.home">主页</span>
+                </button>
+                <button class="nav-item" type="button" data-nav="config">
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h10v2H4V6Zm12 0h4v2h-4V6ZM4 11h4v2H4v-2Zm6 0h10v2H10v-2ZM4 16h10v2H4v-2Zm12 0h4v2h-4v-2ZM15 4v6h2V4h-2ZM9 9v6h2V9H9ZM15 14v6h2v-6h-2Z"/></svg></span>
+                    <span class="nav-label" data-i18n="nav.config">配置</span>
+                </button>
+                <button class="nav-item" type="button" data-nav="settings">
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Zm0 5.8a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm8.2-1.1v-1.8l-2.1-.8a6.4 6.4 0 0 0-.7-1.7l1.1-1.9-1.3-1.3-1.8 1.1a6.4 6.4 0 0 0-1.7-.7l-.8-2.1h-1.8l-.8 2.1a6.4 6.4 0 0 0-1.7.7L6.7 5.4 5.4 6.7l1.1 1.9a6.4 6.4 0 0 0-.7 1.7l-2.1.8v1.8l2.1.8c.1.6.4 1.2.7 1.7l-1.1 1.9 1.3 1.3 1.8-1.1c.5.3 1.1.6 1.7.7l.8 2.1h1.8l.8-2.1c.6-.1 1.2-.4 1.7-.7l1.9 1.1 1.3-1.3-1.1-1.8c.3-.5.6-1.1.7-1.7l2.1-.9Z"/></svg></span>
+                    <span class="nav-label" data-i18n="nav.settings">设置</span>
+                </button>
+            </nav>
+        </aside>
 
-        <section class="overview-card" aria-label="模块信息">
-            <div class="overview-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M12 2.8 20 6v5.4c0 4.8-3.4 8.2-8 9.8-4.6-1.6-8-5-8-9.8V6l8-3.2Zm0 2.2L6 7.2v4.2c0 3.8 2.5 6.4 6 7.7 3.5-1.3 6-3.9 6-7.7V7.2L12 5Zm-.9 9.8-3-3 1.4-1.4 1.6 1.6 3.9-3.9L16.4 9l-5.3 5.8Z"/></svg>
-            </div>
-            <div class="overview-copy">
-                <div class="overview-title">OneStepHidden</div>
-                <div class="overview-desc">集中的模块设置与功能开关</div>
-            </div>
-            <span class="status-pill" id="bridgeStatus">正在连接</span>
-        </section>
+        <main class="content" id="contentArea">
+            <section class="page-panel is-active" id="page-home" data-page-panel="home" aria-label="主页">
+                <header class="topapp-bar">
+                    <div>
+                        <h1 data-i18n="home.title">主页</h1>
+                    </div>
+                </header>
 
-        <section class="settings-section" aria-labelledby="pathmask-heading">
-            <div class="section-header">
-                <h2 id="pathmask-heading">PathMask</h2>
-                <span class="section-hint">开机自动执行</span>
-            </div>
-            <div class="settings-card">
-                <div class="setting-row">
-                    <div class="setting-icon setting-icon-blue" aria-hidden="true">
-                        <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 8.2 12.7l-1.9-.8A7 7 0 1 1 12 5v1.8l3.6-2.7L12 1.4V3Zm1.4 10.6 4.4-4.4-1.4-1.4-3.7 3.7-1.6-1.6-1.4 1.4 3.7 3.7Z"/></svg>
+                <div class="status-card" id="statusCard" data-state="working">
+                    <div class="status-card-topline">
+                        <span class="status-indicator" aria-hidden="true"></span>
+                        <span class="status-card-brand">OneStepHidden</span>
                     </div>
-                    <div class="setting-copy">
-                        <label class="setting-title" for="autoReloadSwitch">解锁后自动热重载 PathMask</label>
-                        <p class="setting-desc">每次开机完成锁屏解锁后自动触发一次 PathMask 热重载。</p>
+                    <div class="status-title" id="statusTitle">工作中</div>
+                    <div class="status-subtitle" id="statusSubtitle">v1.0.7 检测版本</div>
+                </div>
+
+                <section class="info-card" aria-label="设备信息">
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="info.stepVersion">OneStepHidden版本号</span>
+                        <span class="info-value" id="stepVersionValue">—</span>
                     </div>
-                    <button class="miuix-switch" id="autoReloadSwitch" type="button" role="switch" aria-checked="true" aria-label="解锁后自动热重载 PathMask" disabled>
-                        <span class="switch-thumb" aria-hidden="true"></span>
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="info.buildId">OneStepHidden Build号</span>
+                        <span class="info-value" id="buildIdValue">—</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="info.manager">当前管理器</span>
+                        <span class="info-value" id="managerValue">无法侦测</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="info.managerVersion">管理器版本</span>
+                        <span class="info-value" id="managerVersionValue">无法侦测</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="info.kmi">内核KMI</span>
+                        <span class="info-value" id="kmiValue">无法侦测</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="info.kernelVersion">内核版本号</span>
+                        <span class="info-value" id="kernelVersionValue">无法侦测</span>
+                    </div>
+                </section>
+                <p class="section-note" data-i18n="home.note">状态由 OneStepHidden 本地模块与 GitHub 最新版本自动检测。</p>
+            </section>
+
+            <section class="page-panel" id="page-config" data-page-panel="config" aria-label="配置" hidden>
+                <header class="topapp-bar">
+                    <div>
+                        <h1 data-i18n="config.title">配置</h1>
+                    </div>
+                </header>
+
+                <div class="section-header">
+                    <h2 data-i18n="config.features">功能</h2>
+                    <span class="section-hint" data-i18n="config.featuresHint">内置模块</span>
+                </div>
+                <div class="settings-card feature-card">
+                    <div class="setting-row feature-row">
+                        <div class="setting-copy">
+                            <div class="setting-title" data-i18n="config.iohide">I/O Hide</div>
+                            <p class="setting-desc" data-i18n="config.iohideDesc">对指定应用隐藏 /proc I/O 数据。</p>
+                        </div>
+                        <button class="miuix-switch" id="iohideSwitch" type="button" role="switch" aria-checked="true" aria-label="I/O Hide" disabled>
+                            <span class="switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                    <button class="feature-link" id="iohideEntry" type="button">
+                        <span data-i18n="config.iohideSettings">IO hide设置</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.6 5.6 1.4-1.4 7.4 7.4-7.4 7.4-1.4-1.4 6-6-6-6Z"/></svg>
                     </button>
+                    <div class="setting-row feature-row">
+                        <div class="setting-copy">
+                            <div class="setting-title" data-i18n="config.tosya">Tosya</div>
+                            <p class="setting-desc" data-i18n="config.tosyaDesc">内核级应用隐藏，配合 HMA 使用。</p>
+                        </div>
+                        <button class="miuix-switch" id="tosyaSwitch" type="button" role="switch" aria-checked="true" aria-label="Tosya" disabled>
+                            <span class="switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                    <button class="feature-link" id="tosyaEntry" type="button">
+                        <span data-i18n="config.tosyaSettings">Tosya设置</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.6 5.6 1.4-1.4 7.4 7.4-7.4 7.4-1.4-1.4 6-6-6-6Z"/></svg>
+                    </button>
+                    <div class="setting-row feature-row">
+                        <div class="setting-copy">
+                            <div class="setting-title" data-i18n="config.pif">Play Integrity Fix</div>
+                            <p class="setting-desc" data-i18n="config.pifDesc">弱级隐藏 BL</p>
+                        </div>
+                        <button class="miuix-switch" id="pifSwitch" type="button" role="switch" aria-checked="true" aria-label="Play Integrity Fix" disabled>
+                            <span class="switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                    <button class="feature-link" id="pifEntry" type="button">
+                        <span data-i18n="config.pifSettings">Play Integrity Fix 设置</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.6 5.6 1.4-1.4 7.4 7.4-7.4 7.4-1.4-1.4 6-6-6-6Z"/></svg>
+                    </button>
+                    <div class="setting-row feature-row">
+                        <div class="setting-copy">
+                            <div class="setting-title" data-i18n="config.teesimulator">TEE Simulator</div>
+                            <p class="setting-desc" data-i18n="config.teesimulatorDesc">隐藏Bootloader</p>
+                        </div>
+                        <button class="miuix-switch" id="tsSwitch" type="button" role="switch" aria-checked="true" aria-label="TEE Simulator" disabled>
+                            <span class="switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                    <button class="feature-link" id="tsEntry" type="button">
+                        <span data-i18n="config.teesimulatorSettings">TEE Simulator 设置</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.6 5.6 1.4-1.4 7.4 7.4-7.4 7.4-1.4-1.4 6-6-6-6Z"/></svg>
+                    </button>
+                    <div class="setting-row feature-row">
+                        <div class="setting-copy">
+                            <div class="setting-title" data-i18n="config.fusehide">FuseHide</div>
+                            <p class="setting-desc" data-i18n="config.fusehideDesc">零宽字符修复</p>
+                        </div>
+                    </div>
+                    <button class="feature-link" id="fusehideEntry" type="button">
+                        <span data-i18n="config.fusehideSettings">打开 FuseHide</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.6 5.6 1.4-1.4 7.4 7.4-7.4 7.4-1.4-1.4 6-6-6-6Z"/></svg>
+                    </button>
+                    <div class="setting-row feature-row">
+                        <div class="setting-copy">
+                            <div class="setting-title" data-i18n="config.rkp">RKP 签发设置</div>
+                            <p class="setting-desc" data-i18n="config.rkpDesc">欧加真设备专用，用于远程密钥签发</p>
+                        </div>
+                    </div>
+                    <button class="feature-link" id="rkpEntry" type="button">
+                        <span data-i18n="config.rkpOpen">打开 RKP 签发设置</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.6 5.6 1.4-1.4 7.4 7.4-7.4 7.4-1.4-1.4 6-6-6-6Z"/></svg>
+                    </button>
+                    <div class="setting-row feature-row">
+                        <div class="setting-copy">
+                            <div class="setting-title" data-i18n="config.softReboot">软重启</div>
+                            <p class="setting-desc" data-i18n="config.softRebootDesc">不触发uid计数的软重启</p>
+                        </div>
+                        <button class="miuix-switch" id="softRebootSwitch" type="button" role="switch" aria-checked="false" aria-label="软重启">
+                            <span class="switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                    <div class="setting-row feature-row feature-always-row">
+                        <div class="setting-copy">
+                            <div class="setting-title" data-i18n="config.printx">循环清理</div>
+                            <p class="setting-desc" data-i18n="config.printxDesc">路径清理模块，始终开启。</p>
+                        </div>
+                        <button class="miuix-switch" id="printxSwitch" type="button" role="switch" aria-checked="true" aria-label="循环清理" disabled>
+                            <span class="switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
                 </div>
-                <div class="setting-footer">
-                    <span class="dot" id="settingDot" aria-hidden="true"></span>
-                    <span id="autoReloadState" role="status" aria-live="polite">正在读取设置…</span>
-                </div>
-            </div>
-            <p class="section-note">默认开启。修改后立即保存，并在下一次开机解锁时生效。</p>
-        </section>
 
-        <section class="settings-section" aria-labelledby="more-heading">
-            <div class="section-header">
-                <h2 id="more-heading">更多功能</h2>
-            </div>
-            <div class="coming-card">
-                <div class="coming-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7V4Z"/></svg>
+                <div class="section-header">
+                    <h2>PathMask</h2>
+                    <span class="section-hint" data-i18n="config.groupHint">自动热重载</span>
                 </div>
-                <div>
-                    <div class="coming-title">后续功能将在这里加入</div>
-                    <p class="coming-desc">当前版本先提供 PathMask 自动热重载开关。</p>
+                <div class="settings-card">
+                    <div class="setting-row">
+                        <div class="setting-copy">
+                            <label class="setting-title" for="autoReloadSwitch" data-i18n="config.autoReload">解锁后自动热重载 PathMask</label>
+                            <p class="setting-desc" data-i18n="config.autoReloadDesc">每次开机完成锁屏解锁后自动触发一次 PathMask 热重载。</p>
+                        </div>
+                        <button class="miuix-switch" id="autoReloadSwitch" type="button" role="switch" aria-checked="true" aria-label="解锁后自动热重载 PathMask" disabled>
+                            <span class="switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                    <div class="setting-footer">
+                        <span class="dot" id="settingDot" aria-hidden="true"></span>
+                        <span id="autoReloadState" role="status" aria-live="polite">正在读取设置…</span>
+                    </div>
                 </div>
-            </div>
-        </section>
+                <p class="section-note" data-i18n="config.note">默认开启。修改后立即保存，并在下一次开机解锁时生效。</p>
+            </section>
 
-        <footer class="footer">
-            <span>d3Ck's OneStepHidden</span>
-            <span class="footer-dot" aria-hidden="true">·</span>
-            <span>Miuix 风格设置界面</span>
-        </footer>
-    </main>
+            <section class="page-panel" id="page-settings" data-page-panel="settings" aria-label="设置" hidden>
+                <header class="topapp-bar">
+                    <div>
+                        <h1 data-i18n="settings.title">设置</h1>
+                    </div>
+                </header>
+
+                <div class="section-header">
+                    <h2 data-i18n="settings.appearance">外观</h2>
+                </div>
+                <section class="glass-preference-card">
+                    <div class="preference-label" data-i18n="settings.theme">主题模式</div>
+                    <div class="glass-segmented" id="themeSegmented" data-selected="system" role="radiogroup" aria-label="主题模式">
+                        <span class="segment-indicator" aria-hidden="true"></span>
+                        <button class="segment" type="button" role="radio" aria-checked="false" data-theme-value="light" data-i18n="settings.light">浅色</button>
+                        <button class="segment" type="button" role="radio" aria-checked="false" data-theme-value="dark" data-i18n="settings.dark">深色</button>
+                        <button class="segment is-selected" type="button" role="radio" aria-checked="true" data-theme-value="system" data-i18n="settings.system">跟随系统</button>
+                    </div>
+                </section>
+
+                <div class="section-header section-gap">
+                    <h2 data-i18n="settings.languageSection">语言</h2>
+                </div>
+                <section class="glass-preference-card dropdown-preference-card">
+                    <div class="dropdown-preference" id="languagePreference">
+                        <button class="dropdown-trigger" id="languageTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="languageMenu">
+                            <span class="dropdown-pref-label">语言 / language</span>
+                            <span class="dropdown-pref-value">
+                                <span id="languageValue">跟随系统</span>
+                                <svg class="dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7.4 9.2 4.6 4.6 4.6-4.6 1.4 1.4-6 6-6-6 1.4-1.4Z"/></svg>
+                            </span>
+                        </button>
+                        <div class="dropdown-menu" id="languageMenu" role="listbox" aria-labelledby="languageTrigger" hidden>
+                            <div class="dropdown-options" id="languageOptions">
+                                <span class="dropdown-slider" id="languageSlider" aria-hidden="true"></span>
+                                <button class="dropdown-option" type="button" role="option" data-language-value="system" aria-selected="true"><span data-i18n="settings.followSystem">跟随系统</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 16.2-4.2-4.2-1.4 1.4 5.6 5.6 10-10-1.4-1.4-8.6 8.6Z"/></svg></button>
+                                <button class="dropdown-option" type="button" role="option" data-language-value="zh-CN" aria-selected="false"><span>简体中文</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 16.2-4.2-4.2-1.4 1.4 5.6 5.6 10-10-1.4-1.4-8.6 8.6Z"/></svg></button>
+                                <button class="dropdown-option" type="button" role="option" data-language-value="zh-HK" aria-selected="false"><span>繁體中文（香港）</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 16.2-4.2-4.2-1.4 1.4 5.6 5.6 10-10-1.4-1.4-8.6 8.6Z"/></svg></button>
+                                <button class="dropdown-option" type="button" role="option" data-language-value="en" aria-selected="false"><span>English</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 16.2-4.2-4.2-1.4 1.4 5.6 5.6 10-10-1.4-1.4-8.6 8.6Z"/></svg></button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <p class="section-note" data-i18n="settings.note">外观与语言偏好保存在 OneStepHidden 的本地配置中。</p>
+            </section>
+
+            <section class="page-panel subpage-panel" id="subpage-iohide" data-subpage="iohide" aria-label="IO hide设置" hidden>
+                <header class="topapp-bar subpage-bar">
+                    <button class="subpage-back" id="iohideBack" type="button" aria-label="返回设置">‹</button>
+                    <h1 data-i18n="config.iohideSettings">IO hide设置</h1>
+                    <span class="module-working" id="iohideWorking" role="status" aria-live="polite" hidden></span>
+                </header>
+<div id="iohideApp">
+
+    <div class="sub"><span id="ver">加载中…</span> · 配置：iohide.conf</div>
+
+    <div class="card">
+      <h2>开关</h2>
+      <div class="row" hidden>
+        <div class="t">启用模块<div class="d">关闭后对所有进程都不生效</div></div>
+        <label class="sw"><input id="enabled" type="checkbox"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="t">隐藏 /proc/self/status 字段<div class="d">Seccomp / Seccomp_filters / NoNewPrivs / SigCgt</div></div>
+        <label class="sw"><input id="hide_status" type="checkbox"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="t">隐藏 fd 元数据<div class="d">fstat / readlinkat 对返回的 fd 报 procfs 信息</div></div>
+        <label class="sw"><input id="hide_fdmeta" type="checkbox"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="t">隐藏 SIGSYS handler<div class="d">rt_sigaction 查询时还原</div></div>
+        <label class="sw"><input id="hide_sigquery" type="checkbox"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="t">logcat 日志<div class="d">tag: qiiohide（每个目标进程 2 行）</div></div>
+        <label class="sw"><input id="log" type="checkbox"><span></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>目标进程</h2>
+      <textarea id="targets" placeholder="包名，逗号分隔，例如 com.chunqiunativecheck"></textarea>
+      <div class="row">
+        <div class="t">命中 pkg:任意后缀<div class="d">隔离/子进程（检测器用的是这种）</div></div>
+        <label class="sw"><input id="match_isolated" type="checkbox"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="t">命中精确包名<div class="d">主进程（原版默认不钩）</div></div>
+        <label class="sw"><input id="match_exact" type="checkbox"><span></span></label>
+      </div>
+      <div class="row">
+        <div class="t">child_zygote 按 data 目录匹配<div class="d">app_data_dir 含包名时命中</div></div>
+        <label class="sw"><input id="match_child" type="checkbox"><span></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>数值</h2>
+      <div class="row">
+        <div class="t">模式<div class="d">dynamic = 真实增量 + 基础值；fixed = 固定值</div></div>
+        <div class="io-mode-dropdown" id="ioModePreference">
+          <button class="dropdown-trigger io-mode-trigger" id="ioModeTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="ioModeMenu">
+            <span class="dropdown-pref-value">
+              <span id="ioModeValue">dynamic</span>
+              <svg class="dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7.4 9.2 4.6 4.6 4.6-4.6 1.4 1.4-6 6-6-6 1.4-1.4Z"/></svg>
+            </span>
+          </button>
+          <div class="dropdown-menu io-mode-menu" id="ioModeMenu" role="listbox" aria-labelledby="ioModeTrigger" hidden>
+            <div class="dropdown-options" id="ioModeOptions">
+              <span class="dropdown-slider" id="ioModeSlider" aria-hidden="true"></span>
+              <button class="dropdown-option" type="button" role="option" data-io-mode="dynamic" aria-selected="true"><span>dynamic（动态差分）</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 16.2-4.2-4.2-1.4 1.4 5.6 5.6 10-10-1.4-1.4-8.6 8.6Z"/></svg></button>
+              <button class="dropdown-option" type="button" role="option" data-io-mode="fixed" aria-selected="false"><span>fixed（固定值）</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 16.2-4.2-4.2-1.4 1.4 5.6 5.6 10-10-1.4-1.4-8.6 8.6Z"/></svg></button>
+            </div>
+          </div>
+        </div>
+        <select id="io_mode" hidden>
+          <option value="dynamic">dynamic（动态差分）</option>
+          <option value="fixed">fixed（固定值）</option>
+        </select>
+      </div>
+      <div class="row">
+        <div class="t">base rchar<div class="d">首读的 rchar 基础值</div></div>
+        <input id="base_rchar" type="number" min="0">
+      </div>
+      <div class="row">
+        <div class="t">base syscr<div class="d">首读的 syscr 基础值</div></div>
+        <input id="base_syscr" type="number" min="0">
+      </div>
+    </div>
+
+    <div class="btns">
+      <button class="primary" id="save">保存</button>
+      <button id="reload">重新载入</button>
+    </div>
+    <div class="hint">保存后需重启目标 App 才会生效（配置在每个进程 fork 时读取）。</div>
+
+    <div class="card" style="margin-top:12px">
+      <h2>日志（logcat · tag qiiohide）</h2>
+      <button id="logbtn">刷新日志</button>
+      <pre id="logbox">点「刷新日志」</pre>
+    </div>
+
+    <div class="foot">
+      I/O Hide · by <b>MONTAGEM JeTeeZnTmax</b> · License <b>GPL-3.0</b><br>
+      seccomp-BPF + SIGSYS
+    </div>
+
+    <div class="toast" id="iohideToast"></div>
+</div>
+            </section>
+
+            <section class="page-panel subpage-panel" id="subpage-pif" data-subpage="pif" aria-label="Play Integrity Fix 设置" hidden>
+                <header class="topapp-bar subpage-bar">
+                    <button class="subpage-back" id="pifBack" type="button" aria-label="返回设置">‹</button>
+                    <h1 data-i18n="config.pifSettings">Play Integrity Fix 设置</h1>
+                    <span class="module-working" id="pifWorking" role="status" aria-live="polite" hidden></span>
+                </header>
+                <iframe class="subpage-frame pif-frame" id="pifFrame" title="Play Integrity Fix"></iframe>
+            </section>
+
+            <section class="page-panel subpage-panel" id="subpage-ts" data-subpage="ts" aria-label="TEE Simulator 设置" hidden>
+                <header class="topapp-bar subpage-bar">
+                    <button class="subpage-back" id="tsBack" type="button" aria-label="返回设置">‹</button>
+                    <h1 data-i18n="config.teesimulatorSettings">TEE Simulator 设置</h1>
+                    <span class="module-working" id="tsWorkingPage" role="status" aria-live="polite" hidden></span>
+                </header>
+                <iframe class="subpage-frame pif-frame" id="tsFrame" title="TEE Simulator"></iframe>
+            </section>
+
+            <section class="page-panel subpage-panel" id="subpage-rkp" data-subpage="rkp" aria-label="RKP 签发设置" hidden>
+                <header class="topapp-bar subpage-bar">
+                    <button class="subpage-back" id="rkpBack" type="button" aria-label="返回设置">‹</button>
+                    <h1 data-i18n="config.rkp">RKP 签发设置</h1>
+                </header>
+                <section class="settings-card">
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="rkp.status">设备状态</span>
+                        <span class="info-value" id="rkpStatus">—</span>
+                    </div>
+                </section>
+                <p class="section-note" data-i18n="config.rkpDesc">欧加真设备专用，用于远程密钥签发</p>
+                <section class="settings-card rkp-card">
+                    <label class="rkp-field" for="rkpProtocol">
+                        <span data-i18n="rkp.protocol">签发协议</span>
+                        <select id="rkpProtocol">
+                            <option value="auto" data-i18n="rkp.protocolAuto">自动</option>
+                            <option value="v2">v2</option>
+                            <option value="v1">v1</option>
+                            <option value="v1-native">v1-native</option>
+                        </select>
+                    </label>
+                    <label class="rkp-check" for="rkpIncludeFingerprint">
+                        <input id="rkpIncludeFingerprint" type="checkbox">
+                        <span data-i18n="rkp.includeFingerprint">在 CSR 中包含设备指纹</span>
+                    </label>
+                    <label class="rkp-field" for="rkpFingerprint">
+                        <span data-i18n="rkp.fingerprint">设备指纹（可选）</span>
+                        <input id="rkpFingerprint" type="text" autocomplete="off" spellcheck="false" placeholder="—">
+                    </label>
+                    <button class="rkp-button" id="rkpProvision" type="button">
+                        <span data-i18n="rkp.provision">开始本机 RKP 签发</span>
+                    </button>
+                    <button class="rkp-button rkp-button-secondary" id="rkpRepair" type="button">
+                        <span data-i18n="rkp.repair">修复 RKP 服务</span>
+                    </button>
+                </section>
+                <pre class="tosya-log rkp-log" id="rkpLog">…</pre>
+            </section>
+
+            <section class="page-panel subpage-panel" id="subpage-tosya" data-subpage="tosya" aria-label="Tosya设置" hidden>
+                <header class="topapp-bar subpage-bar">
+                    <button class="subpage-back" id="tosyaBack" type="button" aria-label="返回设置">‹</button>
+                    <h1 data-i18n="config.tosyaSettings">Tosya设置</h1>
+                    <span class="module-working" id="tosyaWorking" role="status" aria-live="polite" hidden></span>
+                </header>
+                <section class="settings-card tosya-info-card">
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="tosya.version">版本</span>
+                        <span class="info-value" id="tosyaVersion">—</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="tosya.kmi">已选 KMI</span>
+                        <span class="info-value" id="tosyaKmi">—</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label" data-i18n="tosya.sync">同步状态</span>
+                        <span class="info-value" id="tosyaState">—</span>
+                    </div>
+                </section>
+                <p class="section-note" data-i18n="tosya.note">Tosya 内核模块与 HMA 同步日志：</p>
+                <pre class="tosya-log" id="tosyaLog">…</pre>
+            </section>
+        </main>
+    </div>
+
+    <nav class="glass-bottom-bar" id="bottomNavigation" aria-label="主导航">
+        <span class="nav-indicator bottom-nav-indicator" id="bottomNavIndicator" aria-hidden="true"></span>
+        <button class="bottom-nav-item is-active" type="button" data-nav="home" aria-current="page">
+            <span class="bottom-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.2 3 10.5v9.3c0 .7.5 1.2 1.2 1.2h5.3v-6.2h5v6.2h5.3c.7 0 1.2-.5 1.2-1.2v-9.3L12 3.2Z"/></svg></span>
+            <span data-i18n="nav.home">主页</span>
+        </button>
+        <button class="bottom-nav-item" type="button" data-nav="config">
+            <span class="bottom-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h10v2H4V6Zm12 0h4v2h-4V6ZM4 11h4v2H4v-2Zm6 0h10v2H10v-2ZM4 16h10v2H4v-2Zm12 0h4v2h-4v-2ZM15 4v6h2V4h-2ZM9 9v6h2V9H9ZM15 14v6h2v-6h-2Z"/></svg></span>
+            <span data-i18n="nav.config">配置</span>
+        </button>
+        <button class="bottom-nav-item" type="button" data-nav="settings">
+            <span class="bottom-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Zm0 5.8a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm8.2-1.1v-1.8l-2.1-.8a6.4 6.4 0 0 0-.7-1.7l1.1-1.9-1.3-1.3-1.8 1.1a6.4 6.4 0 0 0-1.7-.7l-.8-2.1h-1.8l-.8 2.1a6.4 6.4 0 0 0-1.7.7L6.7 5.4 5.4 6.7l1.1 1.9a6.4 6.4 0 0 0-.7 1.7l-2.1.8v1.8l2.1.8c.1.6.4 1.2.7 1.7l-1.1 1.9 1.3 1.3 1.8-1.1c.5.3 1.1.6 1.7.7l.8 2.1h1.8l.8-2.1c.6-.1 1.2-.4 1.7-.7l1.9 1.1 1.3-1.3-1.1-1.8c.3-.5.6-1.1.7-1.7l2.1-.9Z"/></svg></span>
+            <span data-i18n="nav.settings">设置</span>
+        </button>
+    </nav>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <noscript><div class="noscript">需要启用 JavaScript 才能读取和修改设置。</div></noscript>
     <script src="./app.js"></script>
+    <script>
+(() => {
+    const CFG = "/data/adb/modules/onekeyhidden/iohide.conf";
+    const PROP = "/data/adb/modules/onekeyhidden/module.prop";
+    let seq = 0;
+
+    function kexec(cmd, timeout = 15000) {
+      return new Promise((resolve) => {
+        let parentExec = null;
+        try {
+          parentExec = window.parent !== window ? window.parent.__okhExec : null;
+        } catch (e) { /* cross-origin preview or sandboxed iframe */ }
+        if (typeof parentExec === "function") {
+          parentExec(cmd, timeout).then(resolve);
+          return;
+        }
+        if (typeof window.ksu === "undefined" || !window.ksu || !window.ksu.exec) {
+          resolve({ errno: 1, stdout: "", stderr: "ksu bridge unavailable" });
+          return;
+        }
+        const name = "__qi_cb_" + (++seq) + "_" + Date.now();
+        const timer = setTimeout(() => {
+          delete window[name];
+          resolve({ errno: -1, stdout: "", stderr: "timeout" });
+        }, timeout);
+        window[name] = (errno, stdout, stderr) => {
+          clearTimeout(timer);
+          delete window[name];
+          resolve({ errno, stdout: stdout || "", stderr: stderr || "" });
+        };
+        try {
+          window.ksu.exec(cmd, JSON.stringify({}), name);
+        } catch (e) {
+          clearTimeout(timer);
+          delete window[name];
+          resolve({ errno: -1, stdout: "", stderr: String(e) });
+        }
+      });
+    }
+
+    function toast(msg) {
+      const el = document.getElementById("iohideToast");
+      el.textContent = msg;
+      el.classList.add("on");
+      setTimeout(() => el.classList.remove("on"), 1600);
+      try { if (window.ksu && window.ksu.toast) window.ksu.toast(msg); } catch (e) {}
+    }
+
+    const DEF = {
+      enabled: 1, targets: "com.chunqiunativecheck", match_isolated: 1,
+      match_exact: 0, match_child: 1, io_mode: "dynamic",
+      base_rchar: 4096, base_syscr: 8, hide_status: 1, hide_fdmeta: 1,
+      hide_sigquery: 1, log: 1
+    };
+
+    function parseConf(text) {
+      const c = Object.assign({}, DEF);
+      text.split("\n").forEach((line) => {
+        line = line.replace(/\r$/, "");
+        if (!line || line.trim().startsWith("#")) return;
+        const i = line.indexOf("=");
+        if (i < 0) return;
+        const k = line.slice(0, i).trim();
+        const v = line.slice(i + 1).trim();
+        if (!(k in c)) return;
+        if (typeof DEF[k] === "number") c[k] = parseInt(v, 10) || 0;
+        else c[k] = v;
+      });
+      return c;
+    }
+
+    function fill(c) {
+      document.getElementById("enabled").checked = !!c.enabled;
+      document.getElementById("hide_status").checked = !!c.hide_status;
+      document.getElementById("hide_fdmeta").checked = !!c.hide_fdmeta;
+      document.getElementById("hide_sigquery").checked = !!c.hide_sigquery;
+      document.getElementById("log").checked = !!c.log;
+      document.getElementById("match_isolated").checked = !!c.match_isolated;
+      document.getElementById("match_exact").checked = !!c.match_exact;
+      document.getElementById("match_child").checked = !!c.match_child;
+      document.getElementById("targets").value = c.targets;
+      document.getElementById("io_mode").value = c.io_mode === "fixed" ? "fixed" : "dynamic";
+      renderIoMode(document.getElementById("io_mode").value);
+      document.getElementById("base_rchar").value = c.base_rchar;
+      document.getElementById("base_syscr").value = c.base_syscr;
+    }
+
+    function collect() {
+      const b = (id) => (document.getElementById(id).checked ? 1 : 0);
+      return {
+        enabled: b("enabled"),
+        targets: document.getElementById("targets").value
+                     .split(/[\s,]+/).filter(Boolean).join(","),
+        match_isolated: b("match_isolated"),
+        match_exact: b("match_exact"),
+        match_child: b("match_child"),
+        io_mode: document.getElementById("io_mode").value,
+        base_rchar: parseInt(document.getElementById("base_rchar").value, 10) || 0,
+        base_syscr: parseInt(document.getElementById("base_syscr").value, 10) || 0,
+        hide_status: b("hide_status"),
+        hide_fdmeta: b("hide_fdmeta"),
+        hide_sigquery: b("hide_sigquery"),
+        log: b("log"),
+      };
+    }
+
+    function buildConf(c) {
+      return [
+        "# I/O Hide config (embedded in OneKeyHidden)",
+        "enabled=" + c.enabled,
+        "targets=" + c.targets,
+        "match_isolated=" + c.match_isolated,
+        "match_exact=" + c.match_exact,
+        "match_child=" + c.match_child,
+        "io_mode=" + c.io_mode,
+        "base_rchar=" + c.base_rchar,
+        "base_syscr=" + c.base_syscr,
+        "hide_status=" + c.hide_status,
+        "hide_fdmeta=" + c.hide_fdmeta,
+        "hide_sigquery=" + c.hide_sigquery,
+        "log=" + c.log,
+        "",
+      ].join("\n");
+    }
+
+    async function reload() {
+      const r = await kexec("cat " + CFG + " 2>/dev/null");
+      fill(parseConf(r.stdout));
+    }
+
+    async function save() {
+      const text = buildConf(collect());
+      const b64 = btoa(unescape(encodeURIComponent(text)));
+      const r = await kexec(
+        "echo '" + b64 + "' | base64 -d > " + CFG +
+        " && chmod 644 " + CFG);
+      if (r.errno === 0) toast("已保存（重启目标 App 生效）");
+      else toast("保存失败: " + (r.stderr || r.errno));
+    }
+
+    async function showLog() {
+      const box = document.getElementById("logbox");
+      box.textContent = "读取中…";
+      const r = await kexec(
+        "logcat -d -t 800 2>/dev/null | grep -F qiiohide | tail -n 80");
+      const out = (r.stdout || "").trim();
+      box.textContent = out ? out : "（暂无日志：确认模块已生效、logcat 日志开关已开、目标 App 已运行过）";
+    }
+
+    async function loadVersion() {
+      const r = await kexec("grep -E '^(version|versionCode)=' " + PROP + " 2>/dev/null");
+      const t = (r.stdout || "").replace(/\n/g, " ");
+      document.getElementById("ver").textContent = t || "版本未知";
+    }
+
+
+    
+const ioModeSelect = document.getElementById("io_mode");
+const ioModePreference = document.getElementById("ioModePreference");
+const ioModeTrigger = document.getElementById("ioModeTrigger");
+const ioModeMenu = document.getElementById("ioModeMenu");
+const ioModeOptions = document.getElementById("ioModeOptions");
+const ioModeSlider = document.getElementById("ioModeSlider");
+const ioModeValue = document.getElementById("ioModeValue");
+const ioModeValueHost = ioModeValue.closest(".dropdown-pref-value") || ioModeValue;
+let ioModeMenuOpen = false;
+let ioModeArc = null;
+let ioModeDrag = null;
+let suppressIoModeClick = false;
+let suppressIoModeOptionClick = false;
+
+function renderIoMode(value) {
+  const mode = value === "fixed" ? "fixed" : "dynamic";
+  ioModeSelect.value = mode;
+  ioModeValue.textContent = mode;
+  ioModeOptions.querySelectorAll("[data-io-mode]").forEach((button) => {
+    button.setAttribute("aria-selected", button.dataset.ioMode === mode ? "true" : "false");
+  });
+  if (ioModeMenuOpen) {
+    ioModeOptions.classList.remove("is-hovering");
+    updateIoModeSlider(null, true);
+  }
+}
+
+/* Same Miuix arc spring motion and drag requirements as the settings language dropdown. */
+function makeArcSpring(value, velocity, target, damping, response) {
+  return { value, velocity, target, damping, response };
+}
+
+function stepArcSpring(spring, dt) {
+  const omega = (Math.PI * 2) / spring.response;
+  const stiffness = omega * omega;
+  const damping = 2 * spring.damping * omega;
+  const substeps = Math.max(1, Math.ceil(dt / 0.006));
+  const h = dt / substeps;
+  for (let i = 0; i < substeps; i++) {
+    const acceleration = -stiffness * (spring.value - spring.target) - damping * spring.velocity;
+    spring.velocity += acceleration * h;
+    spring.value += spring.velocity * h;
+  }
+  if (Math.abs(spring.value - spring.target) < 0.001 && Math.abs(spring.velocity) < 0.015) {
+    spring.value = spring.target;
+    spring.velocity = 0;
+    return false;
+  }
+  return true;
+}
+
+function resetIoModeMenuStyles() {
+  const props = [
+    "position", "left", "top", "right", "width", "height", "minWidth",
+    "transform", "transformOrigin", "opacity", "filter", "borderRadius", "willChange"
+  ];
+  props.forEach((prop) => { ioModeMenu.style[prop] = ""; });
+}
+
+function updateIoModeSlider(targetOption, animate) {
+  if (!ioModeSlider || !ioModeOptions) return;
+  const option = targetOption
+    || ioModeMenu.querySelector('.dropdown-option[aria-selected="true"]')
+    || ioModeMenu.querySelector(".dropdown-option");
+  if (!option) return;
+  const top = option.offsetTop;
+  const left = option.offsetLeft;
+  if (!animate) ioModeSlider.style.transition = "none";
+  ioModeSlider.style.left = `${left}px`;
+  ioModeSlider.style.width = `${option.offsetWidth}px`;
+  ioModeSlider.style.right = "auto";
+  ioModeSlider.style.transform = `translateY(${top}px)`;
+  ioModeSlider.style.height = `${option.offsetHeight}px`;
+  if (!animate) {
+    void ioModeSlider.offsetHeight;
+    ioModeSlider.style.transition = "";
+  }
+}
+
+function measureIoModeGeometry() {
+  const menu = ioModeMenu;
+  if (menu.parentElement !== ioModePreference) {
+    ioModePreference.appendChild(menu);
+  }
+  resetIoModeMenuStyles();
+  menu.hidden = false;
+  const targetRect = menu.getBoundingClientRect();
+  ioModeTrigger.style.opacity = "";
+  ioModeTrigger.style.filter = "";
+  ioModeTrigger.style.transform = "";
+  ioModeValueHost.style.opacity = "";
+  ioModeValueHost.style.filter = "";
+  ioModeValueHost.style.transform = "";
+  const textRect = ioModeValue.getBoundingClientRect();
+  const valueRect = ioModeValueHost.getBoundingClientRect();
+  const endWidth = Math.max(1, targetRect.width);
+  const endHeight = Math.max(1, targetRect.height);
+  const startWidth = Math.max(1, textRect.width + 2);
+  const startHeight = Math.max(1, textRect.height + 1);
+  const startRatio = startHeight / startWidth;
+  const endRatio = endHeight / endWidth;
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+  const safeMargin = 12;
+  const wantedLeft = valueRect.left + valueRect.width / 2 <= viewportWidth / 2
+    ? valueRect.left
+    : valueRect.right - endWidth;
+  const minLeft = safeMargin;
+  const maxLeft = Math.max(minLeft, viewportWidth - endWidth - safeMargin);
+  const endLeft = Math.min(maxLeft, Math.max(minLeft, wantedLeft));
+  const minTop = Math.max(0, Math.min(safeMargin, valueRect.top));
+  const below = viewportHeight - safeMargin - valueRect.top;
+  const above = valueRect.bottom - minTop;
+  const alignTop = endHeight <= below || below >= above;
+  const wantedTop = alignTop ? valueRect.top : valueRect.bottom - endHeight;
+  const maxTop = Math.max(minTop, viewportHeight - endHeight - safeMargin);
+  const endTop = Math.min(maxTop, Math.max(minTop, wantedTop));
+  const endCenterX = endLeft + endWidth / 2;
+  const endCenterY = endTop + endHeight / 2;
+  const startCenterX = textRect.left + textRect.width / 2;
+  const startCenterY = textRect.top + textRect.height / 2;
+
+  menu.style.position = "fixed";
+  menu.style.left = `${endLeft}px`;
+  menu.style.top = `${endTop}px`;
+  menu.style.right = "auto";
+  menu.style.width = `${endWidth}px`;
+  menu.style.height = `${endHeight}px`;
+  menu.style.minWidth = "0";
+  menu.style.transformOrigin = "center center";
+  menu.style.willChange = "transform, opacity, filter";
+  document.body.appendChild(menu);
+  ioModeOptions.scrollTop = 0;
+  updateIoModeSlider(null, false);
+  return {
+    endWidth, endHeight, endRatio, endCenterX, endCenterY,
+    endLeft, endTop, alignTop,
+    startWidth, startHeight, startRatio, startCenterX, startCenterY
+  };
+}
+
+function renderIoModeArc(arc) {
+  const rawSize = arc.size.value;
+  const position = arc.position.value;
+  const width = arc.startWidth + (arc.endWidth - arc.startWidth) * rawSize;
+  const ratio = arc.startRatio + (arc.endRatio - arc.startRatio) * rawSize;
+  const height = ratio * width;
+  const centerX = arc.startCenterX + (arc.endCenterX - arc.startCenterX) * position;
+  const centerY = arc.startCenterY + (arc.endCenterY - arc.startCenterY) * position;
+  const dx = centerX - arc.endCenterX;
+  const dy = centerY - arc.endCenterY;
+  const sx = width / arc.endWidth;
+  const sy = height / arc.endHeight;
+  ioModeMenu.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+  const radius = 4 + (24 - 4) * Math.min(1, Math.max(0, rawSize));
+  ioModeMenu.style.borderRadius = `${radius}px`;
+  const fade = arc.opening
+    ? Math.min(1, arc.elapsed / 0.05)
+    : Math.max(0, 1 - arc.elapsed / 0.2);
+  ioModeMenu.style.opacity = String(rawSize <= 0.1 ? 0 : fade);
+  ioModeMenu.style.filter = arc.opening
+    ? "none"
+    : `blur(${Math.max(0, 1 - Math.min(1, Math.max(0, rawSize))) * 30}px)`;
+  const cover = Math.min(1, Math.max(0, rawSize));
+  const fadeLinear = Math.min(1, Math.max(0, (cover - 0.10) / 0.75));
+  const fadeProgress = fadeLinear * fadeLinear * (3 - 2 * fadeLinear);
+  const blurLinear = Math.min(1, Math.max(0, cover / 0.85));
+  const blurProgress = blurLinear * blurLinear;
+  ioModeValueHost.style.opacity = String(1 - fadeProgress);
+  ioModeValueHost.style.filter = `blur(${blurProgress * 7}px)`;
+  ioModeTrigger.style.transform = "";
+  ioModeValueHost.style.transform = "";
+}
+
+function finishIoModeArc(arc) {
+  if (ioModeArc !== arc) return;
+  if (arc.opening) {
+    ioModeMenu.style.transform = "none";
+    ioModeMenu.style.borderRadius = "24px";
+    ioModeMenu.style.opacity = "1";
+    ioModeMenu.style.filter = "none";
+    ioModeValueHost.style.opacity = "0";
+    ioModeValueHost.style.filter = "blur(7px)";
+    ioModeValueHost.style.transform = "";
+  } else {
+    ioModeMenu.hidden = true;
+    resetIoModeMenuStyles();
+    ioModePreference.appendChild(ioModeMenu);
+    ioModeValueHost.style.opacity = "";
+    ioModeValueHost.style.filter = "";
+    ioModeValueHost.style.transform = "";
+  }
+  ioModeArc = null;
+}
+
+function stepIoModeArc(now) {
+  const arc = ioModeArc;
+  if (!arc) return;
+  arc.raf = 0;
+  if (!arc.lastTime) arc.lastTime = now;
+  const dt = Math.min(0.032, Math.max(0, (now - arc.lastTime) / 1000));
+  arc.lastTime = now;
+  arc.elapsed += dt;
+  const sizeActive = stepArcSpring(arc.size, dt);
+  const positionActive = stepArcSpring(arc.position, dt);
+  renderIoModeArc(arc);
+  if (sizeActive || positionActive) {
+    arc.raf = window.requestAnimationFrame(stepIoModeArc);
+  } else {
+    finishIoModeArc(arc);
+  }
+}
+
+function setIoModeMenu(open) {
+  if (open === ioModeMenuOpen) return true;
+  const wasOpen = ioModeMenuOpen;
+  const previousArc = ioModeArc;
+  if (previousArc) {
+    const progress = previousArc.opening
+      ? Math.min(previousArc.size.value, previousArc.position.value)
+      : 1 - Math.max(previousArc.size.value, previousArc.position.value);
+    if (progress < 0.70) return false;
+  }
+  if (previousArc && previousArc.raf) window.cancelAnimationFrame(previousArc.raf);
+  const startSize = previousArc ? previousArc.size.value : (wasOpen ? 1 : 0);
+  const startPosition = previousArc ? previousArc.position.value : (wasOpen ? 1 : 0);
+  const startSizeVelocity = previousArc ? previousArc.size.velocity : 0;
+  const startPositionVelocity = previousArc ? previousArc.position.velocity : 0;
+
+  ioModeMenuOpen = open;
+  ioModeTrigger.setAttribute("aria-expanded", open ? "true" : "false");
+  const geometry = measureIoModeGeometry();
+  const sizeSpring = makeArcSpring(
+    startSize, startSizeVelocity, open ? 1 : 0, 0.8, open ? 0.40 : 0.26
+  );
+  const positionSpring = makeArcSpring(
+    startPosition, startPositionVelocity, open ? 1 : 0, 0.8, open ? 0.26 : 0.40
+  );
+  const arc = Object.assign(geometry, {
+    size: sizeSpring,
+    position: positionSpring,
+    opening: open,
+    elapsed: 0,
+    lastTime: 0,
+    raf: 0
+  });
+  ioModeArc = arc;
+  renderIoModeArc(arc);
+  if (!open && startSize === 0) {
+    finishIoModeArc(arc);
+    return true;
+  }
+  arc.raf = window.requestAnimationFrame(stepIoModeArc);
+  return true;
+}
+
+function ioModeOptionAtPoint(x, y) {
+  const hit = document.elementFromPoint(x, y);
+  if (!hit || typeof hit.closest !== "function") return null;
+  const option = hit.closest(".dropdown-option");
+  return option && ioModeMenu.contains(option) ? option : null;
+}
+
+function updateIoModeDrag(event) {
+  if (!ioModeDrag || event.pointerId !== ioModeDrag.pointerId) return;
+  if (Math.hypot(event.clientX - ioModeDrag.startX, event.clientY - ioModeDrag.startY) > 8) {
+    ioModeDrag.moved = true;
+  }
+  const option = (ioModeDrag.source === "menu" || ioModeDrag.moved)
+    ? ioModeOptionAtPoint(event.clientX, event.clientY)
+    : null;
+  if (option === ioModeDrag.hovered) return;
+  if (ioModeDrag.hovered) ioModeDrag.hovered.classList.remove("is-drag-hover");
+  ioModeDrag.hovered = option;
+  if (option) option.classList.add("is-drag-hover");
+  ioModeOptions.classList.toggle("is-hovering", Boolean(option));
+  updateIoModeSlider(option, true);
+}
+
+function chooseIoMode(mode) {
+  if (setIoModeMenu(false) !== false) renderIoMode(mode);
+}
+
+function startIoModeDrag(event, source, closeOnTap) {
+  ioModeDrag = {
+    pointerId: event.pointerId,
+    source,
+    closeOnTap: Boolean(closeOnTap),
+    startX: event.clientX,
+    startY: event.clientY,
+    hovered: null,
+    moved: false
+  };
+}
+
+function finishIoModeDrag(event, cancelled) {
+  if (!ioModeDrag || event.pointerId !== ioModeDrag.pointerId) return;
+  const drag = ioModeDrag;
+  const hovered = drag.hovered;
+  ioModeDrag = null;
+  if (hovered) hovered.classList.remove("is-drag-hover");
+  ioModeOptions.classList.remove("is-hovering");
+  updateIoModeSlider(null, true);
+  if (!cancelled && drag.source === "menu") {
+    suppressIoModeOptionClick = true;
+    window.setTimeout(() => { suppressIoModeOptionClick = false; }, 20);
+  }
+  if (!cancelled && hovered) {
+    chooseIoMode(hovered.dataset.ioMode);
+  } else if (!cancelled && drag.source === "trigger" && drag.closeOnTap) {
+    setIoModeMenu(false);
+  }
+  if (drag.source === "trigger") {
+    window.setTimeout(() => { suppressIoModeClick = false; }, 20);
+  }
+}
+
+ioModeTrigger.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (suppressIoModeClick) {
+    suppressIoModeClick = false;
+    return;
+  }
+  setIoModeMenu(!ioModeMenuOpen);
+});
+ioModeTrigger.addEventListener("pointerdown", (event) => {
+  if (event.button !== undefined && event.button !== 0) return;
+  if (event.isPrimary === false) return;
+  const wasOpen = ioModeMenuOpen;
+  if (!wasOpen) setIoModeMenu(true);
+  suppressIoModeClick = true;
+  startIoModeDrag(event, "trigger", wasOpen);
+  try { ioModeTrigger.setPointerCapture(event.pointerId); } catch (error) { /* optional */ }
+});
+ioModeTrigger.addEventListener("pointermove", updateIoModeDrag);
+ioModeTrigger.addEventListener("pointerup", (event) => finishIoModeDrag(event, false));
+ioModeTrigger.addEventListener("pointercancel", (event) => finishIoModeDrag(event, true));
+
+ioModeMenu.addEventListener("pointerdown", (event) => {
+  if (event.button !== undefined && event.button !== 0) return;
+  if (event.isPrimary === false) return;
+  if (!ioModeMenuOpen) return;
+  startIoModeDrag(event, "menu", false);
+  try { ioModeMenu.setPointerCapture(event.pointerId); } catch (error) { /* optional */ }
+  updateIoModeDrag(event);
+});
+ioModeMenu.addEventListener("pointermove", updateIoModeDrag);
+ioModeMenu.addEventListener("pointerup", (event) => finishIoModeDrag(event, false));
+ioModeMenu.addEventListener("pointercancel", (event) => finishIoModeDrag(event, true));
+
+ioModeMenu.querySelectorAll("[data-io-mode]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (suppressIoModeOptionClick) {
+      suppressIoModeOptionClick = false;
+      return;
+    }
+    chooseIoMode(button.dataset.ioMode);
+  });
+});
+document.addEventListener("click", (event) => {
+  if (!ioModePreference.contains(event.target) && !ioModeMenu.contains(event.target)) {
+    setIoModeMenu(false);
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") setIoModeMenu(false);
+});
+
+document.getElementById("save").onclick = save;
+    document.getElementById("reload").onclick = reload;
+    document.getElementById("logbtn").onclick = showLog;
+    window.__okhReloadIohide = reload;
+    window.__okhReloadIohideVersion = loadVersion;
+    loadVersion();
+    reload();
+})();
+</script>
 </body>
 </html>

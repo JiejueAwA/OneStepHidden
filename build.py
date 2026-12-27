@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import secrets
+import string
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -39,13 +41,7 @@ VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:fix[0-9]*)?$")
 REQUIRED_PAYLOAD = {
     "01-zygisksu.zip",
     "02-hma_oss_zygisk.zip",
-    "03-tosya.zip",
     "10-tee_auto_toolbox.zip",
-    "11-zygisk_iohide.zip",
-    "04-playintegrityfix.zip",
-    "05-tricky_store.zip",
-    "06-printx_rubbish.zip",
-    "07-zygisk_fusehide.zip",
     "08-nomount.zip",
     "09-hybrid_mount.zip",
     "keybox.xml",
@@ -63,17 +59,42 @@ REQUIRED_SOURCES = (
     "customize.sh",
     "post-fs-data.sh",
     "service.sh",
+    "boot-completed.sh",
     "uninstall.sh",
+    "emulated-soft-reboot.sh",
     "bin/common.sh",
     "bin/fusehide.sh",
     "bin/pif-setup.sh",
     "bin/webui.sh",
+    "bin/pathmask-autoreload.sh",
+    "bin/alingno3ctl.sh",
+    "bin/Whitelist520-d",
+    "bin/pid_wrap",
+    "iohide.conf",
+    "zygisk/arm64-v8a.so",
     "webroot/index.html",
     "webroot/style.css",
     "webroot/app.js",
+    "build-id",
     "assets/fusehide_hide_config.xml",
     "assets/fusehide_hide_config_snapshot.xml",
 )
+
+# Tosya, I/O Hide and Printx are embedded runtimes rather than separate
+# child-module payloads. Keep every internal file in the source allow-list.
+for _embedded_dir in (
+    "internal/tosya",
+    "internal/iohide",
+    "internal/printx",
+    "pif",
+    "fusehide",
+    "webroot/pif",
+    "ts",
+    "webroot/ts",
+):
+    for _internal_path in sorted((SRC / _embedded_dir).rglob("*")):
+        if _internal_path.is_file():
+            REQUIRED_SOURCES += (_internal_path.relative_to(SRC).as_posix(),)
 
 
 def fail(message: str) -> None:
@@ -207,6 +228,11 @@ def build_module(
         actual_mt = sha256_hex(MT_SOURCE.read_bytes())
         if actual_mt != MT_SHA256:
             fail(f"withMT APK SHA-256 mismatch: expected {MT_SHA256}, got {actual_mt}")
+    build_id = os.environ.get("OKH_BUILD_ID", "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9]{8}", build_id):
+        build_id = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(8))
+    (SRC / "build-id").write_text(build_id + "\n", encoding="utf-8")
+
     for rel in REQUIRED_SOURCES:
         if not (SRC / rel).is_file():
             fail(f"missing source file: src/{rel}")

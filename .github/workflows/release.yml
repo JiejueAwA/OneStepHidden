@@ -37,6 +37,7 @@ jobs:
           python3 tests/test_package.py
           python3 tests/test_release.py
           bash tests/test_selection.sh
+          bash tests/test_pathmask_autoreload.sh
           bash tests/test_install.sh
 
       - name: Generate update.json and release notes

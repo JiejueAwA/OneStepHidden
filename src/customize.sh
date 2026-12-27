@@ -36,12 +36,23 @@ GUARD_UNNEEDED_MODULES=""
 GUARD_UNNEEDED_REMOVE=0
 
 # Update mode is decided from the modules that were active before this install
-# started. An installed Printx_Rubbish is now the sole marker of an existing
-# OneStepHidden setup; a previous state marker is not required.
+# started. Printx_Rubbish is the legacy marker; an installed onekeyhidden is
+# the persistent marker now that Printx, Tosya and I/O Hide are embedded.
 UPDATE_MODE=0
-if okh_module_installed Printx_Rubbish; then
+if okh_module_installed Printx_Rubbish || okh_module_installed onekeyhidden; then
     UPDATE_MODE=1
 fi
+
+# Old split modules (Printx_Rubbish, tosya, zygisk_iohide) are migrated into
+# this module. Their directories and old config data are removed once, but
+# only when at least one legacy module was actually present before installing.
+LEGACY_SPLIT_MODULES_PRESENT=0
+for _okh_legacy_split_id in tosya zygisk_iohide Printx_Rubbish; do
+    if okh_module_installed "$_okh_legacy_split_id"; then
+        LEGACY_SPLIT_MODULES_PRESENT=1
+        break
+    fi
+done
 
 if [ -n "${OKH_STATE_DIR:-}" ] && [ "$OKH_STATE_DIR" != "/" ]; then
     mkdir -p "$OKH_STATE_DIR" || {
@@ -60,6 +71,10 @@ if [ -n "${OKH_STATE_DIR:-}" ] && [ "$OKH_STATE_DIR" != "/" ]; then
             "$OKH_STATE_DIR/update_only" 2>/dev/null
     fi
     : > "$OKH_STATE_DIR/install.log"
+fi
+
+if [ -n "${MT_MANAGER_DECISION_NEW:-}" ] && [ -n "${OKH_STATE_DIR:-}" ]; then
+    printf '%s\n' "$MT_MANAGER_DECISION_NEW" > "$OKH_STATE_DIR/mt_manager_choice" 2>/dev/null || true
 fi
 
 _okh_display_version=$(sed -n 's/^version=//p' "$OKH_HOME/module.prop" | head -n 1 | tr -d '\r')
@@ -202,16 +217,64 @@ if [ "$SKIP_ATTESTATION" = "1" ]; then
     fi
 fi
 
+# The standalone TEE_Auto-ToolBox module is no longer installed or updated:
+# OneKeyHidden now owns the extracted local RKP signing feature. If the old
+# module is still present, ask whether to remove it. Unlike the older prompts,
+# no input (timeout/unavailable) defaults to removal.
+TEE_AUTO_PRESENT=0
+TEE_AUTO_UNINSTALL=0
+if okh_module_installed TEE_Auto-ToolBox; then
+    TEE_AUTO_PRESENT=1
+    _okh_tee_in_guard=0
+    case " $GUARD_UNNEEDED_MODULES " in
+        *" TEE_Auto-ToolBox "*) _okh_tee_in_guard=1 ;;
+    esac
+    if [ "$GUARD_UNNEEDED_REMOVE" = "1" ] && [ "$_okh_tee_in_guard" = "1" ]; then
+        TEE_AUTO_UNINSTALL=1
+        okh_emit "- TEE_Auto-ToolBox 已包含在上面的删除列表里，将一并卸载"
+    else
+        okh_emit ""
+        okh_emit "检测到已安装 TEE_Auto-ToolBox，是否卸载？"
+        okh_emit "  音量加 = 卸载"
+        okh_emit "  音量减 = 保留"
+        okh_emit "  未操作 = 默认卸载"
+        if [ -n "${OKH_TEE_UNINSTALL_TEST_KEY:-}" ]; then
+            _okh_tee_uninstall_pick=$OKH_TEE_UNINSTALL_TEST_KEY
+        else
+            _okh_tee_uninstall_pick=$(okh_volume_key_choice "${OKH_VOLUME_TIMEOUT:-30}")
+        fi
+        case "$_okh_tee_uninstall_pick" in
+            down)
+                okh_emit "- 音量键选择：保留 TEE_Auto-ToolBox"
+                ;;
+            up)
+                TEE_AUTO_UNINSTALL=1
+                okh_emit "- 音量键选择：卸载 TEE_Auto-ToolBox"
+                ;;
+            *)
+                TEE_AUTO_UNINSTALL=1
+                okh_emit "- 未操作，默认卸载 TEE_Auto-ToolBox"
+                ;;
+        esac
+    fi
+    if [ "$TEE_AUTO_UNINSTALL" = "1" ] && [ -d "$OKH_MODULES_DIR/TEE_Auto-ToolBox" ]; then
+        if : > "$OKH_MODULES_DIR/TEE_Auto-ToolBox/remove" 2>/dev/null; then
+            okh_log "marked legacy TEE_Auto-ToolBox for removal after prompt"
+        else
+            okh_emit "! 无法写入 TEE_Auto-ToolBox 的卸载标记"
+            TEE_AUTO_UNINSTALL=0
+            okh_log "failed to write TEE_Auto-ToolBox remove marker"
+        fi
+    fi
+fi
+
 # Action flags. In update mode a module normally needs to be already installed
 # and present in this package. FuseHide is special: LSPosed FuseHide triggers a
 # migration to the bundled Zygisk build, while an already-installed Zygisk build
 # is updated normally; without either backend it is not added in update mode.
 UPDATE_ZYGISKSU=0
 UPDATE_HMAOSS=0
-UPDATE_TOSYA=0
-UPDATE_IOHIDE=0
 UPDATE_FUSEHIDE=0
-UPDATE_PRINTX=0
 UPDATE_TOOLBOX=0
 UPDATE_MOUNT=0
 if [ "$UPDATE_MODE" = "1" ]; then
@@ -220,58 +283,28 @@ if [ "$UPDATE_MODE" = "1" ]; then
     PATHMASK_REQUIRED=0
     if okh_module_installed zygisksu && [ -f "$OKH_HOME/payload/01-zygisksu.zip" ]; then UPDATE_ZYGISKSU=1; fi
     if okh_module_installed hma_oss_zygisk && [ -f "$OKH_HOME/payload/02-hma_oss_zygisk.zip" ]; then UPDATE_HMAOSS=1; fi
-    if [ "$TOSYA_SUPPORTED" = "1" ] && [ -f "$OKH_HOME/payload/03-tosya.zip" ]; then UPDATE_TOSYA=1; fi
-    if [ -f "$OKH_HOME/payload/11-zygisk_iohide.zip" ]; then UPDATE_IOHIDE=1; fi
-    if okh_module_installed Printx_Rubbish && [ -f "$OKH_HOME/payload/06-printx_rubbish.zip" ]; then UPDATE_PRINTX=1; fi
-    if [ "$FUSEHIDE_LSP_DETECTED" = "1" ] || { okh_module_installed "$OKH_FUSEHIDE_MODULE_ID" && [ -f "$OKH_HOME/payload/07-zygisk_fusehide.zip" ]; }; then
-        UPDATE_FUSEHIDE=1
-    else
-        okh_emit ""
-        okh_emit "未检测到零宽修复 是否安装"
-        okh_emit "  音量加 = 安装"
-        okh_emit "  音量减 = 跳过"
-        if [ -n "${OKH_FUSEHIDE_INSTALL_TEST_KEY:-}" ]; then
-            _okh_fusehide_pick=$OKH_FUSEHIDE_INSTALL_TEST_KEY
-        else
-            _okh_fusehide_pick=$(okh_volume_key_choice "${OKH_VOLUME_TIMEOUT:-30}")
-        fi
-        case "$_okh_fusehide_pick" in
-            up)
-                if [ -f "$OKH_HOME/payload/07-zygisk_fusehide.zip" ]; then
-                    UPDATE_FUSEHIDE=1
-                    FUSEHIDE_INSTALL_REQUESTED=1
-                    okh_emit "- 音量键选择：安装 FuseHide"
-                else
-                    okh_emit "! 缺少 FuseHide 载荷，无法安装；已跳过"
-                fi
-                ;;
-            down)
-                okh_emit "- 音量键选择：跳过 FuseHide"
-                ;;
-            *)
-                okh_emit "- 未收到有效音量键选择，按跳过 FuseHide 处理"
-                ;;
-        esac
-    fi
-    # TEE_Auto-ToolBox is installed/updated like Printx, except when the
-    # fake-relock guard is active: its optional auto-keybox feature must not
-    # run or be updated on a relocked device.
-    if [ "$SKIP_ATTESTATION" = "0" ]; then UPDATE_TOOLBOX=1; fi
-    if [ "$PIF_GATE" = "1" ] && okh_module_installed playintegrityfix && [ -f "$OKH_HOME/payload/04-playintegrityfix.zip" ]; then PIF_REQUIRED=1; fi
-    if [ "$TEESIM_GATE" = "1" ] && okh_module_installed tricky_store && [ -f "$OKH_HOME/payload/05-tricky_store.zip" ]; then TEESIM_REQUIRED=1; fi
+    # PIF, TEE Simulator and FuseHide are embedded runtimes; their payload
+    # ZIPs no longer exist and they are never installed as child modules.
+    UPDATE_FUSEHIDE=0
+    PIF_REQUIRED=0
+    TEESIM_REQUIRED=0
+    FUSEHIDE_LSP_DETECTED=0
+    FUSEHIDE_INSTALL_REQUESTED=0
     if [ "$PATHMASK_GATE" = "1" ] && okh_module_installed pathmask; then PATHMASK_REQUIRED=1; fi
 else
     UPDATE_ZYGISKSU=1
     UPDATE_HMAOSS=1
-    if [ "$TOSYA_SUPPORTED" = "1" ] && [ -f "$OKH_HOME/payload/03-tosya.zip" ]; then UPDATE_TOSYA=1; fi
-    if [ -f "$OKH_HOME/payload/11-zygisk_iohide.zip" ]; then UPDATE_IOHIDE=1; fi
     UPDATE_FUSEHIDE=1
-    UPDATE_PRINTX=1
-    if [ "$SKIP_ATTESTATION" = "0" ]; then UPDATE_TOOLBOX=1; fi
     PIF_REQUIRED=$PIF_GATE
     TEESIM_REQUIRED=$TEESIM_GATE
     PATHMASK_REQUIRED=$PATHMASK_GATE
 fi
+
+UPDATE_FUSEHIDE=0
+PIF_REQUIRED=0
+TEESIM_REQUIRED=0
+FUSEHIDE_LSP_DETECTED=0
+FUSEHIDE_INSTALL_REQUESTED=0
 
 printf '%s\n' "$NOMOUNT_MIN_KERNEL" | grep -Eq '^[0-9]+\.[0-9]+$' \
     || okh_fatal "NOMOUNT_MIN_KERNEL 格式应为 主版本.次版本（当前 $NOMOUNT_MIN_KERNEL）"
@@ -280,6 +313,8 @@ _okh_mount=$(okh_mount_for_kernel "$_okh_uname" "$NOMOUNT_MIN_KERNEL") \
 MOUNT_ID=""
 MOUNT_REL=""
 MOUNT_LABEL=""
+MOUNT_KMI=""
+MOUNT_SKIP_REASON=""
 if [ "$UPDATE_MODE" = "1" ]; then
     # Keep whichever mount metamodule is already installed; never switch the
     # provider or add the alternative in update mode.
@@ -314,8 +349,31 @@ else
     UPDATE_MOUNT=1
 fi
 
+# NoMount is a pure LKM provider. If the bundled archive has no .ko for this
+# kernel, upstream's installer would abort the whole module installation.
+# Skip NoMount instead and let the remaining modules continue.
+if [ -n "$MOUNT_ID" ] && [ "$MOUNT_ID" = "nomount" ]; then
+    MOUNT_KMI=$(okh_kmi_from_values "$_okh_uname" "$_okh_android_release") || MOUNT_KMI=""
+    _okh_nomount_payload_ok=0
+    if [ -n "$MOUNT_KMI" ]; then
+        _okh_nomount_listing=$(unzip -l "$OKH_HOME/$MOUNT_REL" 2>/dev/null) || _okh_nomount_listing=""
+        case "$_okh_nomount_listing" in
+            *"nomount-${MOUNT_KMI}.ko"*|*"nomount-${MOUNT_KMI}-kg"*) _okh_nomount_payload_ok=1 ;;
+        esac
+    fi
+    if [ "$_okh_nomount_payload_ok" != "1" ]; then
+        okh_emit "! 内置 NoMount 没有匹配 KMI ${MOUNT_KMI:-unknown} 的内核模块，跳过挂载元模块；其余模块继续"
+        okh_log "no bundled NoMount kernel module for KMI ${MOUNT_KMI:-unknown}; skip mount module and continue"
+        UPDATE_MOUNT=0
+        MOUNT_SKIP_REASON=unsupported-kmi
+        MOUNT_ID=""
+        MOUNT_REL=""
+    fi
+fi
+
 PATHMASK_KMI=""
 PATHMASK_REL=""
+PATHMASK_SKIP_REASON=""
 PATHMASK_ROLLBACK=0
 PATHMASK_CLEAR_DATA=0
 PATHMASK_INSTALLED_VERSION=""
@@ -335,11 +393,18 @@ if [ "$PATHMASK_REQUIRED" = "1" ]; then
         okh_emit "! 当前更新包不含本机匹配 KMI 的 PathMask 载荷，保持原已安装版本不变"
         okh_log "update mode: no matching PathMask KMI payload; keeping installed version"
         PATHMASK_REQUIRED=0
+        PATHMASK_SKIP_REASON=unsupported-kmi
     elif [ -z "$_okh_kmi_candidate" ]; then
-        okh_fatal "无法识别受支持的 KMI（uname=$(uname -r)，Android=$_okh_android_release）"
+        okh_emit "! 无法识别本机 KMI（uname=$(uname -r)，Android=$_okh_android_release），跳过 PathMask；其余模块继续"
+        okh_log "no recognizable PathMask KMI; skip PathMask and continue installation"
+        PATHMASK_REQUIRED=0
+        PATHMASK_SKIP_REASON=unknown-kmi
     else
         _okh_available=$(ls "$OKH_HOME/payload/pathmask" 2>/dev/null | sed -n 's/_pathmask-ksu\.zip$//p' | tr '\n' ' ')
-        okh_fatal "内置 PathMask 没有匹配 KMI ${_okh_kmi_candidate} 的版本（支持: $_okh_available）"
+        okh_emit "! 内置 PathMask 没有匹配 KMI ${_okh_kmi_candidate} 的版本（支持: $_okh_available），跳过 PathMask；其余模块继续"
+        okh_log "no bundled PathMask payload for KMI ${_okh_kmi_candidate}; skip PathMask and continue installation"
+        PATHMASK_REQUIRED=0
+        PATHMASK_SKIP_REASON=unsupported-kmi
     fi
     if [ "$UPDATE_MODE" = "1" ] && [ -n "$PATHMASK_REL" ]; then
         PATHMASK_INSTALLED_VERSION=$(sed -n 's/^version=//p' "$OKH_MODULES_DIR/pathmask/module.prop" 2>/dev/null | head -n 1 | tr -d '\r')
@@ -402,9 +467,60 @@ if [ "$PATHMASK_REQUIRED" = "1" ]; then
     fi
 fi
 
+# Embedded runtimes (formerly the separate Tosya, I/O Hide and Printx modules).
+# The old integrated config is kept across future updates; a one-time migration
+# from the old split modules deletes their data later, after staging succeeds.
+_okh_tosya_root="$OKH_HOME/internal/tosya"
+if [ -d "$_okh_tosya_root" ]; then
+    if [ "$TOSYA_SUPPORTED" = "1" ]; then
+        _okh_old_tosya_state="$OKH_MODULES_DIR/onekeyhidden/internal/tosya/state"
+        _okh_new_tosya_state="$_okh_tosya_root/state"
+        if [ -d "$_okh_old_tosya_state" ] && [ "$_okh_old_tosya_state" != "$_okh_new_tosya_state" ]; then
+            mkdir -p "$_okh_new_tosya_state"
+            cp -a "$_okh_old_tosya_state/." "$_okh_new_tosya_state/" 2>/dev/null || true
+        fi
+        mkdir -p "$_okh_new_tosya_state"
+        printf '%s\n' "$TOSYA_KMI" > "$_okh_new_tosya_state/selected_kmi"
+        printf '%s\n' "$_okh_uname" > "$_okh_new_tosya_state/selected_release"
+        for _okh_tosya_ko in "$_okh_tosya_root"/ko/*_arm64_tosya.ko; do
+            [ -f "$_okh_tosya_ko" ] || continue
+            [ "$_okh_tosya_ko" = "$_okh_tosya_root/ko/${TOSYA_KMI}_arm64_tosya.ko" ] || rm -f "$_okh_tosya_ko"
+        done
+        # Viola rejects executable .sha256 sidecars. Only the two binaries
+        # in bin/ may be executable; keep every manifest checksum at 0644.
+        chmod 0755 "$_okh_tosya_root"/*.sh "$_okh_tosya_root"/bin/viola "$_okh_tosya_root"/bin/tosya-sync 2>/dev/null || true
+        chmod 0644 "$_okh_tosya_root"/*.sha256 "$_okh_tosya_root"/bin/*.sha256 "$_okh_tosya_root"/ko/* 2>/dev/null || true
+        chmod 0644 "$_okh_tosya_root/module.prop" 2>/dev/null || true
+        # Viola authenticates module.prop.orig and accepts runtime description
+        # changes (loading / ready / error) only when this initial copy exists.
+        cp -f "$_okh_tosya_root/module.prop" "$_okh_tosya_root/module.prop.orig" 2>/dev/null || true
+        chmod 0644 "$_okh_tosya_root/module.prop.orig" 2>/dev/null || true
+        okh_emit "- Tosya: 内置内核模块（KMI $TOSYA_KMI）"
+        okh_log "embedded Tosya prepared for KMI $TOSYA_KMI"
+    else
+        rm -rf "$_okh_tosya_root/state" 2>/dev/null || true
+        okh_emit "- Tosya: 跳过（当前内核 ${_okh_uname} 的 KMI ${TOSYA_KMI:-unknown} 没有匹配的内核模块）"
+        okh_log "embedded Tosya disabled: no matching KMI for $_okh_uname"
+    fi
+fi
+if [ -f "$OKH_MODULES_DIR/onekeyhidden/iohide.conf" ] &&
+    [ "$OKH_MODULES_DIR/onekeyhidden/iohide.conf" != "$OKH_HOME/iohide.conf" ]; then
+    cp -f "$OKH_MODULES_DIR/onekeyhidden/iohide.conf" "$OKH_HOME/iohide.conf" 2>/dev/null || true
+fi
+if [ -f "$OKH_HOME/iohide.conf" ] && [ -f "$OKH_HOME/zygisk/arm64-v8a.so" ]; then
+    okh_emit "- I/O Hide: 已内置（zygisk 库 + iohide.conf）"
+    okh_log "embedded I/O Hide staged"
+fi
+if [ -f "$OKH_HOME/internal/printx/PrintX.sh" ]; then
+    chmod 0755 "$OKH_HOME/internal/printx/PrintX.sh" "$OKH_HOME/internal/printx/service.sh" 2>/dev/null || true
+    mkdir -p "$OKH_HOME/internal/printx/cron.d"
+    okh_emit "- Printx_Rubbish: 已内置路径清理"
+    okh_log "embedded Printx_Rubbish staged"
+fi
+
 okh_emit ""
 if [ "$UPDATE_MODE" = "1" ]; then
-    okh_emit "- 模式: 更新模式（检测到 Printx_Rubbish 已安装）"
+    okh_emit "- 模式: 更新模式（检测到 Printx_Rubbish 或 OneKeyHidden 已安装）"
     okh_emit "- 策略: 只更新当前已安装且新包包含的模块；不新增缺失模块；除已说明的明确例外外不改写配置"
 else
     okh_emit "- 模式: 全新安装/补装"
@@ -417,13 +533,27 @@ if [ "$SKIP_ATTESTATION" = "1" ]; then
     okh_emit "! BL 显示回锁且没有已启用的 BL 隐藏类模块：按临时 Root / 伪回锁处理"
     okh_emit "! 跳过 TEESimulator、Play Integrity Fix、PathMask 的安装/更新以及它们的全部配置"
 elif [ "$UPDATE_MODE" = "1" ]; then
-    okh_emit "- PathMask: $([ "$PATHMASK_REQUIRED" = "1" ] && printf '更新 %s（原已安装）' "$PATHMASK_KMI" || printf '跳过（未安装或厂商条件不满足）')"
+    if [ "$PATHMASK_REQUIRED" = "1" ]; then
+        okh_emit "- PathMask: 更新 $PATHMASK_KMI（原已安装）"
+    elif [ -n "$PATHMASK_SKIP_REASON" ]; then
+        okh_emit "- PathMask: 跳过（本机 KMI 无匹配载荷）"
+    else
+        okh_emit "- PathMask: 跳过（未安装或厂商条件不满足）"
+    fi
     okh_emit "- TEESimulator / PIF: 仅更新已安装的模块包；不改写 keybox、Soter 或 pif.prop"
 else
-    okh_emit "- PathMask: $([ "$PATHMASK_REQUIRED" = "1" ] && printf '安装 %s' "$PATHMASK_KMI" || printf '跳过（厂商条件不满足）')"
+    if [ "$PATHMASK_REQUIRED" = "1" ]; then
+        okh_emit "- PathMask: 安装 $PATHMASK_KMI"
+    elif [ -n "$PATHMASK_SKIP_REASON" ]; then
+        okh_emit "- PathMask: 跳过（本机 KMI 无匹配载荷）"
+    else
+        okh_emit "- PathMask: 跳过（厂商条件不满足）"
+    fi
     okh_emit "- TEESimulator Soter 兼容/证书链: $([ "$SOTER_ENABLED" = "1" ] && printf '开启' || printf '关闭（厂商条件不满足）')"
 fi
-if [ "$UPDATE_MODE" = "1" ]; then
+if [ -n "$MOUNT_SKIP_REASON" ]; then
+    okh_emit "- 挂载元模块: 跳过（本机 KMI 无匹配载荷）"
+elif [ "$UPDATE_MODE" = "1" ]; then
     if [ "$UPDATE_MOUNT" = "1" ]; then
         okh_emit "- 挂载元模块: 更新原已安装的 $MOUNT_LABEL（不切换到另一套元模块）"
     else
@@ -461,15 +591,18 @@ fi
     printf 'PATHMASK_GATE=%s\n' "$PATHMASK_GATE"
     printf 'UPDATE_ZYGISKSU=%s\n' "$UPDATE_ZYGISKSU"
     printf 'UPDATE_HMAOSS=%s\n' "$UPDATE_HMAOSS"
-    printf 'UPDATE_TOSYA=%s\n' "$UPDATE_TOSYA"
-    printf 'UPDATE_IOHIDE=%s\n' "$UPDATE_IOHIDE"
+    printf 'EMBEDDED_TOSYA=%s\n' "$TOSYA_SUPPORTED"
+    printf 'EMBEDDED_IOHIDE=1\n'
+    printf 'EMBEDDED_PRINTX=1\n'
+    printf 'LEGACY_SPLIT_MODULES_PRESENT=%s\n' "$LEGACY_SPLIT_MODULES_PRESENT"
     printf 'TOSYA_KMI=%s\n' "${TOSYA_KMI:-none}"
     printf 'TOSYA_SUPPORTED=%s\n' "$TOSYA_SUPPORTED"
     printf 'UPDATE_FUSEHIDE=%s\n' "$UPDATE_FUSEHIDE"
     printf 'FUSEHIDE_LSP_DETECTED=%s\n' "$FUSEHIDE_LSP_DETECTED"
     printf 'FUSEHIDE_INSTALL_REQUESTED=%s\n' "$FUSEHIDE_INSTALL_REQUESTED"
-    printf 'UPDATE_PRINTX=%s\n' "$UPDATE_PRINTX"
     printf 'UPDATE_TOOLBOX=%s\n' "$UPDATE_TOOLBOX"
+    printf 'TEE_AUTO_PRESENT=%s\n' "$TEE_AUTO_PRESENT"
+    printf 'TEE_AUTO_UNINSTALL=%s\n' "$TEE_AUTO_UNINSTALL"
     printf 'TEE_TOOLBOX_CONFIG_WRITES=0\n'
     printf 'MT_MANAGER_FOUND=%s\n' "$MT_MANAGER_BEFORE"
     printf 'MT_MANAGER_PACKAGE=%s\n' "${MT_MANAGER_PACKAGE:-none}"
@@ -503,13 +636,14 @@ fi
 
 if [ "$UPDATE_MODE" = "1" ]; then
     printf 'mode=update\nreason=printx-rubbish-installed\n' > "$OKH_STATE_DIR/update_only"
-    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_TOSYA + UPDATE_IOHIDE + UPDATE_FUSEHIDE + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_PRINTX + UPDATE_TOOLBOX + UPDATE_MOUNT))
+    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_FUSEHIDE + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_TOOLBOX + UPDATE_MOUNT))
 else
     rm -f "$OKH_STATE_DIR/update_only" 2>/dev/null
-    # Fresh mode: ZN + HMA-OSS Zygisk + FuseHide + Printx + mount (5), plus
-    # Tosya when a unique matching KMI exists, I/O Hide, TEE_Auto-ToolBox (not
-    # under BL guard), PIF, TEESimulator and PathMask when their gates allow.
-    OKH_TOTAL_STEPS=$((5 + UPDATE_TOSYA + UPDATE_IOHIDE + UPDATE_TOOLBOX + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
+    # Fresh mode: ZN + HMA-OSS Zygisk + FuseHide (3), plus mount only
+    # when its payload supports this KMI, Tosya when a unique matching KMI
+    # exists, I/O Hide, TEE_Auto-ToolBox (not under BL guard), PIF,
+    # TEESimulator and PathMask when their gates allow.
+    OKH_TOTAL_STEPS=$((3 + UPDATE_MOUNT + UPDATE_TOOLBOX + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
 fi
 
 if [ "$UPDATE_MODE" = "1" ] && [ "$FUSEHIDE_LSP_DETECTED" != "1" ] && [ "$FUSEHIDE_INSTALL_REQUESTED" != "1" ]; then
@@ -709,44 +843,9 @@ else
     okh_emit "- 跳过更新 HMA-OSS Zygisk（当前未安装）"
 fi
 
-if [ "$UPDATE_TOSYA" = "1" ]; then
-    okh_begin_step "$_okh_action Tosya"
-    okh_install_one tosya payload/03-tosya.zip "Tosya"
-else
-    okh_emit "- 跳过 Tosya（当前内核 ${_okh_uname} 的 KMI ${TOSYA_KMI:-unknown} 没有唯一匹配的内核模块）"
-    okh_log "skipped tosya: no unique matching KMI module for ${_okh_uname} (KMI=${TOSYA_KMI:-unknown})"
-fi
-if [ "$UPDATE_IOHIDE" = "1" ]; then
-    okh_begin_step "$_okh_action I/O Hide"
-    okh_install_one zygisk_iohide payload/11-zygisk_iohide.zip "I/O Hide"
-else
-    okh_emit "- 跳过 I/O Hide（更新包缺少 zygisk_iohide 载荷）"
-    okh_log "skipped zygisk_iohide: payload missing"
-fi
-
-if [ "$PIF_REQUIRED" = "1" ]; then
-    okh_begin_step "$_okh_action Play Integrity Fix"
-    okh_install_one playintegrityfix payload/04-playintegrityfix.zip "Play Integrity Fix"
-elif [ "$UPDATE_MODE" = "1" ]; then
-    okh_emit ""
-    okh_emit "- 跳过更新 Play Integrity Fix（未安装，或 BL 回锁保护）"
-    okh_log "skipped PIF update (not installed or BL relock guard)"
-else
-    okh_emit ""
-    okh_emit "- 跳过安装 Play Integrity Fix（BL 回锁保护）"
-    okh_log "skipped playintegrityfix due to BL relock guard"
-fi
-
-if [ "$TEESIM_REQUIRED" = "1" ]; then
-    okh_begin_step "$_okh_action TEESimulator-RS"
-    okh_install_one tricky_store payload/05-tricky_store.zip "TEESimulator-RS"
-elif [ "$UPDATE_MODE" = "1" ]; then
-    okh_emit "- 跳过更新 TEESimulator-RS（未安装，或 BL 回锁保护）"
-    okh_log "skipped TEESimulator update (not installed or BL relock guard)"
-else
-    okh_emit "- 跳过安装 TEESimulator-RS（BL 回锁保护）"
-    okh_log "skipped tricky_store due to BL relock guard"
-fi
+# Embedded PIF / TEE Simulator / FuseHide need no child-module installation.
+# Their runtimes are staged inside this module by okh_install_embedded_backends().
+okh_emit "- Play Integrity Fix、TEE Simulator、FuseHide 为内置运行时，不安装独立模块"
 
 if [ "$PATHMASK_REQUIRED" = "1" ]; then
     if [ "$PATHMASK_CLEAR_DATA" = "1" ]; then
@@ -763,6 +862,9 @@ if [ "$PATHMASK_REQUIRED" = "1" ]; then
     fi
     okh_begin_step "$_okh_action PathMask ($PATHMASK_KMI)"
     okh_install_one pathmask "$PATHMASK_REL" "PathMask"
+elif [ -n "$PATHMASK_SKIP_REASON" ]; then
+    okh_emit "- 已跳过 PathMask（本机 KMI 无匹配载荷）"
+    okh_log "skipped PathMask due to unsupported KMI"
 elif [ "$UPDATE_MODE" = "1" ]; then
     okh_emit "- 跳过更新 PathMask（未安装、厂商条件不满足、未同意回退或 BL 回锁保护）"
     okh_log "skipped PathMask update"
@@ -771,74 +873,24 @@ elif [ "$SKIP_ATTESTATION" = "1" ]; then
     okh_log "skipped pathmask due to BL relock guard"
 fi
 
-if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_FUSEHIDE" = "1" ]; then
-    if [ "$UPDATE_MODE" = "1" ]; then
-        if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
-            okh_emit "- 检测到 LSPosed 版 FuseHide：覆盖安装 Zygisk 版，随后关闭 LSPosed 模块并重新配置"
-            okh_log "FuseHide LSPosed backend detected in update mode; migrating to Zygisk"
-            okh_begin_step "迁移 FuseHide：安装 Zygisk 版"
-        elif [ "$FUSEHIDE_INSTALL_REQUESTED" = "1" ]; then
-            okh_begin_step "安装 FuseHide（更新模式手动确认）"
-        else
-            okh_begin_step "更新 Zygisk - FuseHide"
-        fi
-    else
-        if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
-            okh_emit "- 检测到 LSPosed 版 FuseHide：安装 Zygisk 版后关闭 LSPosed 模块并重新配置"
-        fi
-        okh_begin_step "安装 FuseHide"
-    fi
-    okh_install_one zygisk_fusehide payload/07-zygisk_fusehide.zip "Zygisk - FuseHide"
+# FuseHide is embedded (hidden Zygisk helper); old payload install block removed.
 
-    if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
-        if okh_disable_lsp_fusehide; then
-            FUSEHIDE_LSP_DISABLED=1
-            okh_emit "- 已在 LSPosed 中关闭 FuseHide（$OKH_FUSEHIDE_APP），后续由 Zygisk 后端注入"
-            okh_log "disabled LSPosed FuseHide module in $OKH_LSPOSED_DB"
-        else
-            FUSEHIDE_LSP_DISABLED=0
-            okh_emit "! 未能关闭 FuseHide 的 LSPosed 模块（缺少 sqlite3 或数据库不可写）"
-            okh_emit "! 请手动在 LSPosed 里关闭 $OKH_FUSEHIDE_APP，否则 Zygisk 版可能在启动时自行停用"
-            okh_log "failed to disable LSPosed FuseHide module; manual action required"
-        fi
-        # FuseHide's Zygisk post-fs-data hook writes these markers when it sees
-        # LSPosed also injecting. After disabling LSPosed, clear them so the new
-        # Zygisk backend is actually enabled on the next boot.
-        rm -f \
-            "$OKH_MODULES_DIR/$OKH_FUSEHIDE_MODULE_ID/lsp_scope_enabled" \
-            "$OKH_MODULES_DIR/$OKH_FUSEHIDE_MODULE_ID/disable" \
-            "$OKH_MODULES_UPDATE_DIR/$OKH_FUSEHIDE_MODULE_ID/lsp_scope_enabled" \
-            "$OKH_MODULES_UPDATE_DIR/$OKH_FUSEHIDE_MODULE_ID/disable" 2>/dev/null
-        okh_emit "- 已移除 FuseHide 的 LSP 仲裁/自禁用标记，启用 Zygisk 后端"
-    fi
+# The standalone TEE_Auto-ToolBox package is intentionally no longer
+# installed or updated. The local RKP signing page is built into OKH.
+if [ "$TEE_AUTO_UNINSTALL" = "1" ]; then
+    okh_emit "- TEE_Auto-ToolBox：已按确认/默认选择标记卸载；本机 RKP 签发仍由 OKH 内部提供"
+elif [ "$TEE_AUTO_PRESENT" = "1" ]; then
+    okh_emit "- TEE_Auto-ToolBox：已按音量键选择保留；OKH 不再安装或更新它"
 else
-    okh_emit "- 跳过 FuseHide（未检测到 Zygisk 版或启用的 LSPosed 版，且未确认安装）"
-fi
-
-if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_PRINTX" = "1" ]; then
-    okh_begin_step "$_okh_action 路径清理模块（Printx_Rubbish）"
-    okh_install_one Printx_Rubbish payload/06-printx_rubbish.zip "路径清理 Printx_Rubbish"
-else
-    okh_emit "- 跳过路径清理模块 Printx_Rubbish（当前未安装；更新模式不新增）"
-fi
-
-# TEE_Auto-ToolBox is installed as the user's exploration toolbox. OneStepHidden
-# only installs/updates its module package; apart from the fake-relock guard
-# moving its auto-keybox state files aside, it never writes its configuration
-# files or calls its tooling. Its own installer initializes its private defaults.
-if [ "$UPDATE_TOOLBOX" = "1" ]; then
-    okh_begin_step "$_okh_action TEE_Auto-ToolBox"
-    okh_install_one TEE_Auto-ToolBox payload/10-tee_auto_toolbox.zip "TEE_Auto-ToolBox"
-    okh_emit "- TEE_Auto-ToolBox: 只${_okh_action}模块包，不写入其任何配置，由用户自行探索"
-    okh_log "TEE_Auto-ToolBox installed/updated without OneStepHidden configuration writes"
-else
-    okh_emit "- 跳过${_okh_action} TEE_Auto-ToolBox（BL 回锁保护：不安装/更新，也不运行其自动 keybox）"
-    okh_log "skipped TEE_Auto-ToolBox and its auto keybox due to BL relock guard"
+    okh_emit "- TEE_Auto-ToolBox：已停止随 OneStepHidden 安装（RKP 签发已内置）"
 fi
 
 if [ "$UPDATE_MOUNT" = "1" ]; then
     okh_begin_step "$_okh_action 挂载元模块：$MOUNT_LABEL"
     okh_install_one "$MOUNT_ID" "$MOUNT_REL" "$MOUNT_LABEL"
+elif [ -n "$MOUNT_SKIP_REASON" ]; then
+    okh_emit "- 已跳过挂载元模块（本机 KMI 无匹配载荷）"
+    okh_log "skipped mount module due to unsupported KMI"
 else
     okh_emit "- 跳过挂载元模块（未检测到已安装的 NoMount / Hybrid Mount；更新模式不新增）"
 fi
@@ -1009,12 +1061,44 @@ okh_apply_mt_manager_choice
 printf 'MT_MANAGER_RESULT=%s\n' "$MT_MANAGER_RESULT" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
 printf 'MT2_PATH=%s\n' "${MT2_PATH_SELECTED:-none}" >> "$OKH_STATE_DIR/selection.env" 2>/dev/null || true
 
+# One-time migration from the old standalone Tosya / I/O Hide / Printx modules:
+# remove their module directories and config data now that the embedded copies
+# are staged. Future updates no longer see the standalone modules, so user
+# config for the embedded copies is preserved.
+if [ "$LEGACY_SPLIT_MODULES_PRESENT" = "1" ]; then
+    for _okh_legacy_split_id in tosya zygisk_iohide Printx_Rubbish; do
+        for _okh_legacy_root in "$OKH_MODULES_DIR" "$OKH_MODULES_UPDATE_DIR" "$OKH_ADB_DIR/ksu/modules"; do
+            _okh_legacy_dir="$_okh_legacy_root/$_okh_legacy_split_id"
+            if [ -e "$_okh_legacy_dir" ]; then
+                : > "$_okh_legacy_dir/remove" 2>/dev/null || true
+                rm -rf -- "$_okh_legacy_dir" 2>/dev/null || true
+            fi
+        done
+    done
+    rm -f "$OKH_ADB_DIR/service.d/.tosyacleanup.sh" 2>/dev/null || true
+    rm -rf -- "$OKH_USER_ROOT/media/0/Android/PrintX" 2>/dev/null || true
+    okh_emit "- 已清理旧的独立 Tosya / I/O Hide / Printx_Rubbish 模块与旧配置数据"
+    okh_log "removed legacy split modules and old config data after embedding them"
+fi
+
+# Stage the metadata-less Zygisk helper directories for PIF and FuseHide.
+# They are loaded by Zygisk Next's top-level scan but stay invisible in
+# KernelSU's module list. The standalone source modules are retired below.
+if okh_install_embedded_backends; then
+    okh_emit "- PIF / FuseHide Zygisk 后端已内置（隐藏辅助入口）"
+    okh_log "staged embedded PIF and FuseHide Zygisk helper directories"
+else
+    okh_emit "! PIF / FuseHide 内置 Zygisk 入口暂存失败"
+    okh_log "failed to stage embedded PIF/FuseHide Zygisk helper directories"
+fi
+okh_retire_embedded_source_modules
+
 printf 'completed=%s\n' "$(okh_now)" > "$OKH_STATE_DIR/install.complete"
 okh_emit ""
 okh_emit "=================================================="
 if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit " 模块更新完成，请重启设备。"
-    okh_emit " 已自动卸载旧 HMA UID Fake，并按唯一匹配 KMI 安装 Tosya（不支持则跳过）与 I/O Hide；仅在更新模式手动确认时新装 FuseHide。"
+    okh_emit " 已自动卸载旧 HMA UID Fake；Tosya、I/O Hide、Printx_Rubbish 已内置到 OneKeyHidden；仅在更新模式手动确认时新装 FuseHide。"
     okh_emit " 除 TEESimulator 安全项、Zygisk Next 排除列表强制关闭、HMA UID Fake 迁移、FuseHide 迁移/手动安装和用户选择的 MT 配置外，不重写其他配置。"
     if [ "$FUSEHIDE_LSP_DETECTED" = "1" ]; then
         okh_emit " FuseHide 已覆盖安装 Zygisk 版并重新配置；请在重启后确认 LSPosed 中已关闭 FuseHide。"

@@ -67,7 +67,7 @@ check("snapshot_version" not in app, "app: ordinary saved config has no snapshot
 check(set(snapshot) == set(app) | {"snapshot_version"}, "both FuseHide preference files contain the same config keys")
 
 manifest = build.verify_payload()
-check(len(manifest) == 20, "payload manifest covers all 20 bundled files")
+check(len(manifest) == 14, "payload manifest covers all 14 bundled child payloads")
 check(set(manifest) == build.REQUIRED_PAYLOAD, "payload file set is exactly the intended release set")
 source_prop = build.read_module_prop()
 check(source_prop.get("id") == "onekeyhidden", "module id stays onekeyhidden")
@@ -79,15 +79,9 @@ check(source_prop.get("versionCode", "").isdigit() and int(source_prop.get("vers
 flat_expected = {
     "01-zygisksu.zip": "zygisksu",
     "02-hma_oss_zygisk.zip": "hma_oss_zygisk",
-    "03-tosya.zip": "tosya",
-    "04-playintegrityfix.zip": "playintegrityfix",
-    "05-tricky_store.zip": "tricky_store",
-    "06-printx_rubbish.zip": "Printx_Rubbish",
-    "07-zygisk_fusehide.zip": "zygisk_fusehide",
     "08-nomount.zip": "nomount",
     "09-hybrid_mount.zip": "hybrid_mount",
     "10-tee_auto_toolbox.zip": "TEE_Auto-ToolBox",
-    "11-zygisk_iohide.zip": "zygisk_iohide",
 }
 for rel, expected_id in flat_expected.items():
     with ZipFile(ROOT / "payload" / rel) as archive:
@@ -117,28 +111,47 @@ with ZipFile(ROOT / "payload" / "pathmask" / "android16-6.12_pathmask-ksu.zip") 
 check("id=pathmask" in prop, "PathMask payload is the Android16-6.12 KSU build")
 check(prop.count("version=2.8.3") == 1, "PathMask payload is rolled back to 2.8.3")
 
-with ZipFile(ROOT / "payload" / "03-tosya.zip") as archive:
+with ZipFile(ROOT / "payload" / "01-zygisksu.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
-    check("id=tosya" in prop and "version=v0.7.0-10215" in prop, "Tosya payload is v0.7.0-10215")
-    check(any(name.startswith("ko/android14-6.1_") for name in archive.namelist()), "Tosya payload carries its KMI kernel modules")
+    check("versionCode=903" in prop and "903-ee759c9-release" in prop, "Zygisk Next payload is the official 903 CI build")
+    check(manifest["01-zygisksu.zip"] == "df8671f710678f57d72e9b2750200aefa8b5e4c9e0b6cca77ef571a8734560ec", "Zygisk Next 903 hash matches the official CI release digest")
 
-with ZipFile(ROOT / "payload" / "11-zygisk_iohide.zip") as archive:
-    prop = archive.read("module.prop").decode("utf-8")
-    check("id=zygisk_iohide" in prop and "version=v2.0.1" in prop, "I/O Hide payload is v2.0.1")
+tosya_dir = ROOT / "src" / "internal" / "tosya"
+tosya_prop = (tosya_dir / "module.prop").read_text(encoding="utf-8")
+tosya_manifest = (tosya_dir / "viola.manifest").read_bytes()
+check(
+    "id=tosya" in tosya_prop
+    and "name=Tosya (Development)" in tosya_prop
+    and "version=v0.8.0-okh-10220-dev" in tosya_prop
+    and "versionCode=10220" in tosya_prop
+    and int.from_bytes(tosya_manifest[20:24], "little") == 2,
+    "embedded Tosya is the source-built v0.8.0-okh-10220-dev dev-signed build",
+)
+check(len(list((tosya_dir / "ko").glob("*_arm64_tosya.ko"))) == 9, "embedded Tosya carries all nine KMI kernel modules")
+check((tosya_dir / "bin" / "viola").is_file() and (tosya_dir / "post-fs-data.sh").is_file(), "embedded Tosya keeps Viola and its lifecycle scripts")
+customize_text = (ROOT / "src" / "customize.sh").read_text(encoding="utf-8")
+check(
+    'module.prop.orig' in customize_text
+    and 'internal/tosya/post-fs-data.sh' in (ROOT / "src" / "post-fs-data.sh").read_text(encoding="utf-8")
+    and 'tosya-ns.sh' not in (ROOT / "src" / "post-fs-data.sh").read_text(encoding="utf-8"),
+    "installer prepares Viola module.prop.orig and boot invokes the embedded Tosya path directly",
+)
+
+iohide_so = (ROOT / "src" / "zygisk" / "arm64-v8a.so").read_bytes()
+check(b"/data/adb/modules/onekeyhidden/iohide.conf" in iohide_so, "embedded I/O Hide Zygisk library uses the OneKeyHidden config path")
+check((ROOT / "src" / "iohide.conf").is_file() and "enabled=1" in (ROOT / "src" / "iohide.conf").read_text(encoding="utf-8"), "embedded I/O Hide default config is present")
+iohide_index = (ROOT / "src" / "webroot" / "index.html").read_text(encoding="utf-8")
+check('id="iohideApp"' in iohide_index and 'src="./iohide.html"' not in iohide_index, "embedded I/O Hide UI is merged into the main OneKeyHidden WebUI")
+check(not (ROOT / "src" / "webroot" / "iohide.html").exists(), "the standalone I/O Hide WebUI file is gone")
 
 for web_file in ("webroot/index.html", "webroot/style.css", "webroot/app.js", "bin/webui.sh"):
     check(web_file in build.REQUIRED_SOURCES, f"WebUI source is tracked by the build: {web_file}")
 
-with ZipFile(ROOT / "payload" / "06-printx_rubbish.zip") as archive:
-    printx_names = archive.namelist()
-    printx_prop = archive.read("module.prop").decode("utf-8")
-    printx_customize = archive.read("customize.sh").decode("utf-8")
-check("id=Printx_Rubbish" in printx_prop, "path-cleanup payload is Printx_Rubbish")
-check("version=V1.3.4_Steady" in printx_prop, "Printx payload keeps original version")
-check("install.sh" not in printx_names, "Printx payload removes blocking legacy install.sh")
-check("customize.sh" in printx_names, "Printx payload uses non-interactive modern customize.sh")
-check("getevent" not in printx_customize and "PrintX_Detect" not in printx_customize, "Printx payload no longer waits for volume keys")
-check("PrintX.sh" in printx_names and "service.sh" in printx_names and "清理环境.sh" in printx_names, "Printx payload keeps all runtime files")
+printx_dir = ROOT / "src" / "internal" / "printx"
+printx_prop = (printx_dir / "module.prop").read_text(encoding="utf-8")
+check("id=Printx_Rubbish" in printx_prop and "versionCode=22" in printx_prop, "embedded Printx_Rubbish is the provided v22 package")
+check((printx_dir / "PrintX.sh").is_file() and (printx_dir / "service.sh").is_file(), "embedded Printx_Rubbish keeps its cron runtime scripts")
+check('Rubbish_Path="/data/adb/modules/onekeyhidden/internal/printx"' in (printx_dir / "PrintX.sh").read_text(encoding="utf-8"), "embedded Printx_Rubbish points cron at its OneKeyHidden subdirectory")
 
 if "--rebuild" in sys.argv:
     check(build.build_module() is not None, "build.py builds a local package")
@@ -158,12 +171,93 @@ with ZipFile(zip_path) as archive:
     web_html = archive.read("webroot/index.html").decode("utf-8")
     web_js = archive.read("webroot/app.js").decode("utf-8")
     web_css = archive.read("webroot/style.css").decode("utf-8")
+    web_ui_sh = archive.read("bin/webui.sh").decode("utf-8")
     check("autoReloadSwitch" in web_html and 'role="switch"' in web_html, "WebUI exposes the PathMask auto-reload switch")
     check("pathmask_auto_reload" in web_js and "window.ksu" in web_js, "WebUI uses the KernelSU bridge to read/write the toggle")
     check("prefers-color-scheme" in web_css and "miuix-switch" in web_css, "WebUI includes Miuix-style light/dark switch styling")
+    check(
+        all(f'data-page-panel="{page}"' in web_html for page in ("home", "config", "settings")),
+        "WebUI contains home, config and settings pages",
+    )
+    check("bottomNavIndicator" in web_html and "railIndicator" in web_html, "WebUI contains both mobile bar and tablet rail indicators")
+    check(
+        'id="iohideWorking"' in web_html and 'id="tosyaWorking"' in web_html
+        and "module.working" in web_js and "kernel_ok=" in web_ui_sh,
+        "module settings expose live working-status badges",
+    )
+    check(
+        "width: calc(100vw - 24px);" in web_css
+        and "width: min(calc(100vw - 24px), 440px)" not in web_css,
+        "phone-mode bottom bar spans the full portrait width",
+    )
+    tosya_installer = archive.read("customize.sh").decode("utf-8")
+    check(
+        'chmod 0755 "$_okh_tosya_root"/*.sh "$_okh_tosya_root"/bin/viola "$_okh_tosya_root"/bin/tosya-sync' in tosya_installer
+        and 'chmod 0644 "$_okh_tosya_root"/*.sha256 "$_okh_tosya_root"/bin/*.sha256 "$_okh_tosya_root"/ko/*' in tosya_installer
+        and 'chmod 0755 "$_okh_tosya_root"/*.sh "$_okh_tosya_root"/bin/* 2>/dev/null' not in tosya_installer,
+        "installer keeps Viola sidecar checksums non-executable",
+    )
+    check("languageTrigger" in web_html and ">语言 / language<" in web_html, "WebUI exposes the literal language preference label")
+    check("theme_mode" in web_js and "language" in web_js and "status" in web_js, "WebUI reads theme, language and live status")
+    check(
+        "NAV_DRAG_FOLLOW" in web_js and "edgeSpring" not in web_js
+        and "textRect.width + 2" in web_js and "textRect.height + 1" in web_js,
+        "WebUI ports Miuix indicator drag physics and text-width+2/height+1 dropdown start rect",
+    )
+    check("tabDrag" in web_js and "animateTabToSlot" in web_js, "WebUI segmented theme control is draggable with spring selection")
+    check(
+        "is-rail-collapsed" in web_js and "0px minmax(0, 760px)" in web_css and "--rail-collapsed-width" in web_css,
+        "WebUI tablet rail collapses to the Miuix top-centred labels-only capsule",
+    )
+    check("dampRailOverscroll" in web_js and "first * 0.25" in web_js and "second * 0.05" in web_js, "rail drag has bounded 25-5-1 overscroll damping")
+    check("scale: 0.9" in web_css and "is-hovering" in web_css and "is-drag-hover" in web_js, "WebUI has press-scale and list drag-hover feedback")
+    check("min(200px" in web_css and "288px" in web_css and "padding: 10px 20px" in web_css, "language list uses the Miuix popup width and item padding range")
+    check(
+        "cover - 0.10" in web_js and "languageValueHost.style.opacity" in web_js
+        and "languageValueHost.style.transform" in web_js
+        and "el.languageTrigger.style.opacity = String" not in web_js
+        and "translateY(${fadeProgress" not in web_js,
+        "WebUI fades only the right-hand subtitle area; the language title stays still and crisp",
+    )
+    check("border-radius: 0" in web_css and "Full rectangular hit target" in web_css, "WebUI rounded controls keep rectangular touch targets")
+    check(
+        "backdrop-filter: blur(10px) saturate(125%) brightness(1.03) !important;" in web_css
+        and "backdrop-filter: blur(10px) saturate(125%) brightness(1.03);" in web_css
+        and "--frosted-tint" in web_css and "hydrateGlassSurfaces" in web_js
+        and "glass-base" not in web_css and "surface-glass" not in web_css and "dropdown-glass" not in web_css
+        and "glass-rim" not in web_css and "glass-xiaomi" not in web_css and "blur(80px)" not in web_css
+        and "scale(1.02)" not in web_css and "--glass-edge-px" not in web_css
+        and "conic-gradient" not in web_css and "drop-shadow(" not in web_css,
+        "shared surfaces use plain live Frosted Glass after the 6%/2%/blur80 material was rolled back",
+    )
+    check(
+        ".status-card, .info-card" in web_js and "status-card.glass-surface::after" in web_css
+        and "opacity: 0.60" in web_css,
+        "home status card uses Frosted Glass with a 60 percent state-theme mask",
+    )
+    check(
+        "page-enter" not in web_css and "bg.jpg" not in web_css and "bg.jpg" not in web_html
+        and "background: var(--surface);" in web_css,
+        "all pages switch instantly with no backdrop-rooting animation and a plain solid theme background",
+    )
+    check("languageSlider" in web_html and "updateLanguageSlider" in web_js, "language list has a sliding selection indicator")
+    check(
+        "progress < 0.70" in web_js and "open ? 0.40 : 0.26" in web_js and "open ? 0.26 : 0.40" in web_js,
+        "list arc is slightly slower and interruptions are gated at 70 percent",
+    )
+    check(
+        not (ROOT / "src" / "webroot" / "bg.jpg").exists() and "webroot/bg.jpg" not in build.REQUIRED_SOURCES
+        and "bg.jpg" not in names,
+        "temporary photo background has been removed from src and the package",
+    )
     check(len(names) == len(set(names)), "output ZIP has no duplicate paths")
     for required in build.REQUIRED_SOURCES + ("README.md", "LICENSE", "payload/SHA256SUMS", "payload/keybox.xml"):
         check(required in names, f"ZIP contains {required}")
+    check(
+        "bin/pathmask-autoreload.sh" in names and "pathmask-autoreload.sh" in archive.read("service.sh").decode("utf-8")
+        and "app_process" in archive.read("service.sh").decode("utf-8"),
+        "service.sh launches the bundled post-unlock PathMask watcher on real Android only",
+    )
     expected_names = set(build.REQUIRED_SOURCES) | {"README.md", "LICENSE", "payload/SHA256SUMS"}
     expected_names |= {f"payload/{rel}" for rel in manifest}
     check(set(names) == expected_names, "ZIP has no unexpected or stale entries")
@@ -209,7 +303,7 @@ with ZipFile(zip_path) as archive:
         check(archive_name in names, f"ZIP contains payload/{rel}")
         if archive_name in names:
             check(build.sha256_hex(archive.read(archive_name)) == expected, f"ZIP payload hash matches manifest: {rel}")
-    for rel in ("01-zygisksu.zip", "07-zygisk_fusehide.zip", "pathmask/android16-6.12_pathmask-ksu.zip"):
+    for rel in ("01-zygisksu.zip", "pathmask/android16-6.12_pathmask-ksu.zip"):
         import io
 
         with ZipFile(io.BytesIO(archive.read(f"payload/{rel}"))) as nested:

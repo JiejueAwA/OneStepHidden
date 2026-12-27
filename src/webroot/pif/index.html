@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script id="__okhPifLanguage">
+      (function () {
+        var lang = new URLSearchParams(location.search).get("lang");
+        if (!lang) return;
+        try { Object.defineProperty(navigator, "language", {get: function () { return lang; }, configurable: true}); } catch (e) {}
+        try { Object.defineProperty(navigator, "languages", {get: function () { return [lang]; }, configurable: true}); } catch (e) {}
+      })();
+    </script>
+
+    <script>
+      (function () {
+        var parentWindow = window.parent;
+        if (!parentWindow || parentWindow === window) return;
+        var bridge = {
+          exec: function (command, options, callbackName) {
+            var pending;
+            try {
+              pending = parentWindow.__okhPifExec(command, options);
+            } catch (error) {
+              pending = Promise.resolve({errno: 1, stdout: "", stderr: String(error && error.message || error)});
+            }
+            Promise.resolve(pending).then(function (result) {
+              var callback = window[callbackName];
+              if (typeof callback === "function") callback(result.errno, result.stdout, result.stderr);
+            }, function (error) {
+              var callback = window[callbackName];
+              if (typeof callback === "function") callback(1, "", String(error && error.message || error));
+            });
+          },
+          spawn: function (command, args, options, callbackName) {
+            var handle = window[callbackName];
+            var token = "__okh_pif_spawn_" + Date.now() + "_" + Math.random().toString(16).slice(2);
+            parentWindow[token] = handle;
+            if (handle && typeof handle.on === "function") {
+              handle.on("exit", function () { try { delete parentWindow[token]; } catch (e) {} });
+            }
+            try {
+              parentWindow.ksu.spawn(command, args, options, token);
+            } catch (error) {
+              if (handle && handle.stderr) handle.stderr.emit("data", String(error && error.message || error));
+              if (handle && typeof handle.emit === "function") handle.emit("exit", 1);
+            }
+          },
+          toast: function (message) {
+            try { parentWindow.__okhPifToast(String(message)); } catch (e) {}
+          }
+        };
+        try {
+          Object.defineProperty(window, "ksu", {value: bridge, configurable: true, writable: true});
+        } catch (error) {
+          try { window.ksu = bridge; } catch (ignored) {}
+        }
+      })();
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PlayIntegrityFix</title>
+    <script type="module" crossorigin src="./assets/index-CKapGFun.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B2889scl.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

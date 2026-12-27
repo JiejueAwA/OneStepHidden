@@ -1600,8 +1600,8 @@ button {
 }
 
 @keyframes okh-subpage-back {
-    from { transform: translateX(0); }
-    to { transform: translateX(100%); }
+    from { transform: translateX(0); opacity: 1; }
+    to { transform: translateX(28px); opacity: 0.4; }
 }
 
 @keyframes okh-subpage-forward {
@@ -1621,4 +1621,15 @@ button {
 @media (prefers-reduced-motion: reduce) {
     .subpage-panel.subpage-leaving,
     .subpage-panel.okh-slide-in { animation-duration: 1ms; }
+}
+
+.module-working.fusehide-working {
+    width: 49px;
+    height: 28px;
+    padding: 0;
+    gap: 2px;
+    justify-content: center;
+    margin-left: auto;
+    font-size: 10px;
+    white-space: nowrap;
 }

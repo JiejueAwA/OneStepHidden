@@ -139,6 +139,12 @@ okh_webui_status() {
     else
         printf 'ts_working=0\n'
     fi
+    _okh_webui_media_pid=$(pidof com.android.providers.media.module 2>/dev/null | awk '{print $1}')
+    if [ -n "$_okh_webui_media_pid" ] && grep -q 'libfusehide.so' "/proc/$_okh_webui_media_pid/maps" 2>/dev/null; then
+        printf 'fusehide_working=1\n'
+    else
+        printf 'fusehide_working=0\n'
+    fi
 }
 
 okh_webui_update_status() {

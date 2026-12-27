@@ -21,6 +21,7 @@
 - 配置页标题副标题「管理内置功能与 PathMask 自动功能」已删除；进入二级菜单也加入同样的普通平移动画。
 - **构建产物清理**：从 `payload/`、`SHA256SUMS`、`build.py` 的必需载荷清单和打包测试中移除 `04-playintegrityfix.zip`、`05-tricky_store.zip`、`07-zygisk_fusehide.zip`；安装器也删除对应的旧子模块安装/更新分支和 FuseHide 安装询问，全部只使用内置运行时。
 - **记住 MT 管理器配置选择**：选择结果写入 `/data/adb/onekeyhidden/mt_manager_choice`（成功配置写 `yes`，否则写 `no/timeout/unavailable`），后续更新直接跳过询问；另读取 MT 管理器 SharedPreferences 的当前 `mt2_path`，只要不是官方默认 `/sdcard/MT2` 也同样跳过提示。
+- **FuseHide 功能行增加「工作中」指示**：不添加开关，只在原开关位置放一个 49×28px 的同款状态徽标；`webui.sh status` 检查 MediaProvider 的 maps 是否加载 `libfusehide.so`，正常显示工作中，否则显示未就绪。进入/退出二级菜单分别为 28px 的普通平移动画与同款反向动画。
 - **内核低于 5.10 时禁用 Tosya 与软重启**：`webui.sh status` 输出 `legacy_kernel=1`，前端禁用这两个开关并显示提示；`webui.sh get/set tosya_enabled` 与 `soft-reboot` 命令在后端同样拒绝开启/执行（仅真机状态生效）。
 - **主页信息卡新增字段**：最上方依次增加「OneStepHidden版本号」和「OneStepHidden Build号」，KMI 下方增加「内核版本号」。OneStepHidden Build 由 `build.py` 在每次构建时用密码学安全随机数生成 8 位大小写英文数字，写入随包 `build-id` 并显示在主页。
 - **新增「软重启」一键开关**：从 `H:\soft_restart_fix.zip`（v1.2.3）提取 arm64 的 `pid_wrap` 与 `emulated-soft-reboot.sh` 并内置到 OKH。功能区新增 **软重启** 开关，说明「不触发uid计数的软重启」；点击后经 `webui.sh soft-reboot` 调用 KernelSU 的 `ksud soft-reboot`，由内置 hook 执行 PID 回绕修复，不保留可切换状态。

@@ -407,6 +407,7 @@
             tosyaWorking: null,
             pifWorking: null,
             tsWorking: null
+            , fusehideWorking: null
         },
         updateRelation: "unknown",
         language: "zh-CN",
@@ -452,6 +453,7 @@
         tsFrame: document.getElementById("tsFrame"),
         softRebootSwitch: document.getElementById("softRebootSwitch"),
         fusehideEntry: document.getElementById("fusehideEntry"),
+        fusehideWorking: document.getElementById("fusehideWorking"),
         rkpEntry: document.getElementById("rkpEntry"),
         rkpBack: document.getElementById("rkpBack"),
         rkpStatus: document.getElementById("rkpStatus"),
@@ -709,12 +711,13 @@
     }
 
     function renderModuleBadges() {
-        if (!el.iohideWorking || !el.tosyaWorking || !el.pifWorking || !el.tsWorkingPage) return;
+        if (!el.iohideWorking || !el.tosyaWorking || !el.pifWorking || !el.tsWorkingPage || !el.fusehideWorking) return;
         if (!state.settingsReady || !state.backendReady) {
             el.iohideWorking.hidden = true;
             el.tosyaWorking.hidden = true;
             el.pifWorking.hidden = true;
             if (el.tsWorkingPage) el.tsWorkingPage.hidden = true;
+            el.fusehideWorking.hidden = true;
             return;
         }
         const show = (node, mode) => {
@@ -756,6 +759,13 @@
             show(el.tsWorkingPage, tsMode);
         } else {
             el.tsWorkingPage.hidden = true;
+        }
+        if (state.status.fusehideWorking === true) {
+            show(el.fusehideWorking, "working");
+        } else if (state.status.fusehideWorking === false) {
+            show(el.fusehideWorking, "notReady");
+        } else {
+            el.fusehideWorking.hidden = true;
         }
     }
 
@@ -1515,6 +1525,7 @@
             state.status.pifWorking = values.pif_working === "1";
             state.status.tsAvailable = values.ts_available === "1";
             state.status.tsWorking = values.ts_working === "1";
+            state.status.fusehideWorking = values.fusehide_working === "1";
             state.status.fakeRelock = values.fake_relock === "1";
             state.status.legacyKernel = values.legacy_kernel === "1";
             state.updateRelation = "unknown";

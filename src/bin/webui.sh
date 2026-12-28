@@ -220,7 +220,7 @@ okh_webui_fusehide_action() {
     _okh_fh_pkg=io.github.xiaotong6666.fusehide
     _okh_fh_activity=$_okh_fh_pkg/io.github.xiaotong6666.fusehide.ui.app.MainActivity
     if ! pm path --user 0 "$_okh_fh_pkg" >/dev/null 2>&1; then
-        _okh_fh_apk="$MODULE_ROOT/payload/07-zygisk_fusehide.zip"
+        _okh_fh_apk="$MODULE_ROOT/payload/fusehide-manager.apk"
         if [ ! -f "$_okh_fh_apk" ]; then
             echo "missing bundled FuseHide manager APK" >&2
             return 1
@@ -232,10 +232,21 @@ okh_webui_fusehide_action() {
             return 1
         fi
     fi
-    am start --user current -n "$_okh_fh_activity" >/dev/null 2>&1 || {
+    _okh_fh_out=$(am start --user current -n "$_okh_fh_activity" 2>&1)
+    _okh_fh_rc=$?
+    if [ "$_okh_fh_rc" -ne 0 ] ||
+        printf '%s' "$_okh_fh_out" | grep -qiE 'Error:|Exception|unable to resolve'; then
+        # Launcher aliases / newer Android may refuse the component; let the
+        # package's MAIN/LAUNCHER intent resolve the exported entry itself.
+        _okh_fh_out=$(am start --user current -a android.intent.action.MAIN \
+            -c android.intent.category.LAUNCHER -p "$_okh_fh_pkg" 2>&1)
+        _okh_fh_rc=$?
+    fi
+    if [ "$_okh_fh_rc" -ne 0 ] ||
+        printf '%s' "$_okh_fh_out" | grep -qiE 'Error:|Exception|unable to resolve'; then
         echo "FuseHide manager launch failed" >&2
         return 1
-    }
+    fi
     printf 'FuseHide manager launched\n'
 }
 

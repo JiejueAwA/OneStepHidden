@@ -41,10 +41,10 @@ VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:fix[0-9]*)?$")
 REQUIRED_PAYLOAD = {
     "01-zygisksu.zip",
     "02-hma_oss_zygisk.zip",
-    "10-tee_auto_toolbox.zip",
     "08-nomount.zip",
     "09-hybrid_mount.zip",
     "keybox.xml",
+    "fusehide-manager.apk",
     "pathmask/android12-5.10_pathmask-ksu.zip",
     "pathmask/android13-5.10_pathmask-ksu.zip",
     "pathmask/android13-5.15_pathmask-ksu.zip",

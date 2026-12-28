@@ -231,6 +231,9 @@ assert_eq "version 1.10.0 > 1.2.0 numerically" "$(okh_compare_versions 'v1.10.0'
 assert_eq "hotfix v1.0.4fix > v1.0.4" "$(okh_compare_versions 'v1.0.4fix' 'v1.0.4')" "gt"
 assert_eq "hotfix v1.0.4fix == v1.0.4fix" "$(okh_compare_versions 'v1.0.4fix' 'v1.0.4fix')" "eq"
 assert_eq "hotfix v1.0.4fix < v1.0.5" "$(okh_compare_versions 'v1.0.4fix' 'v1.0.5')" "lt"
+assert_eq "release build suffix ignored (v1.0.7 == v1.0.7-Wp8JRgRQ)" "$(okh_compare_versions 'v1.0.7' 'v1.0.7-Wp8JRgRQ')" "eq"
+assert_eq "v1.0.7fix > build-suffixed v1.0.7" "$(okh_compare_versions 'v1.0.7fix' 'v1.0.7-Wp8JRgRQ')" "gt"
+assert_eq "build suffix works on fix version too" "$(okh_compare_versions 'v1.0.7fix' 'v1.0.7fix-Wp8JRgRQ')" "eq"
 if ! okh_compare_versions 'v1.0' 'v1.0.1' >/dev/null 2>&1; then
     pass "version compare rejects malformed version"
 else
@@ -298,6 +301,20 @@ if ! PATHMASK_KMI_OVERRIDE='../../etc/passwd' okh_detect_kmi >/dev/null 2>&1; th
 else
     fail "KMI override rejects path traversal"
 fi
+assert_eq "manual KMI label 5.15a14 -> android14-5.15" "$(okh_manual_kmi_to_id '5.15a14')" "android14-5.15"
+assert_eq "manual KMI label 6.18a17 -> android17-6.18" "$(okh_manual_kmi_to_id '6.18a17')" "android17-6.18"
+if ! okh_manual_kmi_to_id '4.xx' >/dev/null 2>&1; then
+    pass "manual KMI label 4.xx is a separate 4-series route, not a PathMask payload"
+else
+    fail "manual KMI label 4.xx must not map to a PathMask payload"
+fi
+OKH_KMI_CHOICE_TEST=6.6a15
+if okh_prompt_manual_kmi && [ "$OKH_MANUAL_KMI_LABEL" = "6.6a15" ]; then
+    pass "manual KMI prompt accepts explicit test choice"
+else
+    fail "manual KMI prompt accepts explicit test choice"
+fi
+unset OKH_KMI_CHOICE_TEST OKH_MANUAL_KMI_LABEL
 
 # --- Kernel threshold comparison -------------------------------------------
 assert_eq "6.1.75 is >= 5.10 -> NoMount" "$(okh_mount_for_kernel '6.1.75-android14-11' '5.10')" "nomount"

@@ -1,6 +1,16 @@
 # Changelog
 
-## v1.0.7 — 待发布
+## v1.0.7fix
+
+- **修复版本判断误报**：兼容 `v1.0.7-Wp8JRgRQ` 这类带 8 位 Build 后缀的 GitHub Release tag，`v1.0.7`、`v1.0.7fix` 与对应的带后缀 tag 会按同一版本比较，不再出现「低于 GitHub 最新 Release」或一直显示「检测版本」。
+- **修复安装步骤计数异常**：目标步骤改为严格按本次实际执行的 ksud 安装动作计算（Zygisk Next、HMA-OSS、PathMask、挂载元模块）；移除已内置/停装模块的遗留计数后，不再提示「实际安装模块 3，目标安装模块 4」。
+- **KMI 无法识别时手动选择载荷**：无法自动读取 KMI 时用音量键选择 `4.xx`、`5.10a12`、`5.10a13`、`5.15a13`、`5.15a14`、`6.1a14`、`6.6a15`、`6.12a16`、`6.18a17` 或跳过；选择结果会用于匹配 PathMask / NoMount。选 `4.xx` 时不安装 PathMask，走 4 系内核的 Hybrid Mount 方式。音量加＝确认，音量减＝下一项，超时跳过。
+- **KernelSU UAPI < 7 时自动跳过 Zygisk Next**：不让 Zygisk Next 安装器因 UAPI 不足中断整个安装；若没有其他可用的 Zygisk 框架，也自动跳过依赖 Zygisk 的 HMA-OSS。
+- **修复 FuseHide 管理器点击无法安装/启动**：从已移除的 07 模块 ZIP 中把管理器 APK 单独打包为 `payload/fusehide-manager.apk`，`webui.sh fusehide-action` 改为安装这个 APK；启动支持直接 Activity 与 MAIN/LAUNCHER Intent 回退。
+- **修复 HMA-OSS 管理器不能自动安装**：HMA-OSS 模块安装后检查 `org.frknkrc44.hma_oss`，若未安装则把内嵌 `manager.apk` 解到 `/data/local/tmp`，用 `pm install -r -d --user 0` 安装/升级并检查结果。
+- **彻底移除 TEE_Auto-ToolBox**：删除 `payload/10-tee_auto_toolbox.zip` 及清单条目，并移除安装/更新、卸载询问、伪回锁清扫与相关计数变量等运行时代码；内置「RKP 签发设置」保留，兼容沿用原数据目录 `/data/adb/TEE_Auto-ToolBox`。
+
+## v1.0.7
 
 - **内置 Play Integrity Fix [INJECT]**：把原 PIF 运行时放入模块内的 `pif/`，并把 PIF 的 Zygisk 库、脚本与 WebUI 中硬编码的模块路径改到 `/data/adb/modules/onekeyhidden/pif`；配置页新增 **Play Integrity Fix** 开关（默认开启，`pif_enabled`）与说明「弱级隐藏 BL」，其设置页直接嵌入 PIF 原版 WebUI，继续使用原 `pif.prop` 默认配置、`/data/adb/pif.prop` 自定义配置与首次启动 autopif 逻辑。PIF 的 post-fs-data、service 与 pif-setup 已接入 OKH 生命周期，旧的独立 `playintegrityfix` 模块在安装时清理。
 - **FuseHide Zygisk 后端内置**：配置页「功能」区新增 **FuseHide**（说明「零宽字符修复」）；Zygisk 入口、`dex/injected.dex` 与 `libfusehide.so` 放入隐藏辅助目录，原 `zygisk_fusehide` 模块清理。点击入口按原模块 Action 逻辑处理：能检测到管理器 App 就直接打开，否则先用随包 APK 安装，再打开。

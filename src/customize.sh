@@ -109,6 +109,16 @@ case "${KSU_VER_CODE:-}" in
 esac
 [ "$KSU_KERNEL_VER_CODE" -ge 10940 ] || okh_fatal "KernelSU 内核版本过旧（需要 >= 10940，当前 $KSU_KERNEL_VER_CODE）"
 [ "$KSU_VER_CODE" -ge 11575 ] || okh_fatal "KernelSU 管理器版本过旧（需要 >= 11575，当前 $KSU_VER_CODE）"
+
+# Zygisk Next requires KernelSU UAPI 7+. On older managers its installer
+# aborts the whole OneStepHidden installation. Skip only that child module
+# and keep installing the other embedded runtimes/mount/PathMask.
+SKIP_ZYGISK_NEXT=0
+SKIP_HMAOSS_NO_ZYGISK=0
+case "${KSU_UAPI_VER:-}" in
+    ''|*[!0-9]*) ;;
+    *) if [ "$KSU_UAPI_VER" -lt 7 ]; then SKIP_ZYGISK_NEXT=1; fi ;;
+esac
 [ "$(okh_getprop sys.boot_completed)" = "1" ] || okh_fatal "Android 尚未完成开机，无法安全调用 ksud 安装子模块"
 
 for _okh_tool in getprop uname awk sed grep head tr mkdir cp mv chmod unzip; do
@@ -176,17 +186,15 @@ if [ "$SKIP_ATTESTATION" = "1" ]; then
     TEESIM_GATE=0
     PATHMASK_GATE=0
     SOTER_ENABLED=0
-    okh_guard_tee_auto_keybox
 else
     PIF_GATE=1
     TEESIM_GATE=1
     PATHMASK_GATE=$VENDOR_ELIGIBLE
     SOTER_ENABLED=$VENDOR_ELIGIBLE
-    okh_restore_tee_auto_keybox
 fi
 
 if [ "$SKIP_ATTESTATION" = "1" ]; then
-    for _okh_guard_id in playintegrityfix tricky_store pathmask TEE_Auto-ToolBox; do
+    for _okh_guard_id in playintegrityfix tricky_store pathmask; do
         if okh_module_installed "$_okh_guard_id"; then
             GUARD_UNNEEDED_MODULES="${GUARD_UNNEEDED_MODULES:+$GUARD_UNNEEDED_MODULES }$_okh_guard_id"
         fi
@@ -217,57 +225,6 @@ if [ "$SKIP_ATTESTATION" = "1" ]; then
     fi
 fi
 
-# The standalone TEE_Auto-ToolBox module is no longer installed or updated:
-# OneKeyHidden now owns the extracted local RKP signing feature. If the old
-# module is still present, ask whether to remove it. Unlike the older prompts,
-# no input (timeout/unavailable) defaults to removal.
-TEE_AUTO_PRESENT=0
-TEE_AUTO_UNINSTALL=0
-if okh_module_installed TEE_Auto-ToolBox; then
-    TEE_AUTO_PRESENT=1
-    _okh_tee_in_guard=0
-    case " $GUARD_UNNEEDED_MODULES " in
-        *" TEE_Auto-ToolBox "*) _okh_tee_in_guard=1 ;;
-    esac
-    if [ "$GUARD_UNNEEDED_REMOVE" = "1" ] && [ "$_okh_tee_in_guard" = "1" ]; then
-        TEE_AUTO_UNINSTALL=1
-        okh_emit "- TEE_Auto-ToolBox 已包含在上面的删除列表里，将一并卸载"
-    else
-        okh_emit ""
-        okh_emit "检测到已安装 TEE_Auto-ToolBox，是否卸载？"
-        okh_emit "  音量加 = 卸载"
-        okh_emit "  音量减 = 保留"
-        okh_emit "  未操作 = 默认卸载"
-        if [ -n "${OKH_TEE_UNINSTALL_TEST_KEY:-}" ]; then
-            _okh_tee_uninstall_pick=$OKH_TEE_UNINSTALL_TEST_KEY
-        else
-            _okh_tee_uninstall_pick=$(okh_volume_key_choice "${OKH_VOLUME_TIMEOUT:-30}")
-        fi
-        case "$_okh_tee_uninstall_pick" in
-            down)
-                okh_emit "- 音量键选择：保留 TEE_Auto-ToolBox"
-                ;;
-            up)
-                TEE_AUTO_UNINSTALL=1
-                okh_emit "- 音量键选择：卸载 TEE_Auto-ToolBox"
-                ;;
-            *)
-                TEE_AUTO_UNINSTALL=1
-                okh_emit "- 未操作，默认卸载 TEE_Auto-ToolBox"
-                ;;
-        esac
-    fi
-    if [ "$TEE_AUTO_UNINSTALL" = "1" ] && [ -d "$OKH_MODULES_DIR/TEE_Auto-ToolBox" ]; then
-        if : > "$OKH_MODULES_DIR/TEE_Auto-ToolBox/remove" 2>/dev/null; then
-            okh_log "marked legacy TEE_Auto-ToolBox for removal after prompt"
-        else
-            okh_emit "! 无法写入 TEE_Auto-ToolBox 的卸载标记"
-            TEE_AUTO_UNINSTALL=0
-            okh_log "failed to write TEE_Auto-ToolBox remove marker"
-        fi
-    fi
-fi
-
 # Action flags. In update mode a module normally needs to be already installed
 # and present in this package. FuseHide is special: LSPosed FuseHide triggers a
 # migration to the bundled Zygisk build, while an already-installed Zygisk build
@@ -275,7 +232,6 @@ fi
 UPDATE_ZYGISKSU=0
 UPDATE_HMAOSS=0
 UPDATE_FUSEHIDE=0
-UPDATE_TOOLBOX=0
 UPDATE_MOUNT=0
 if [ "$UPDATE_MODE" = "1" ]; then
     PIF_REQUIRED=0
@@ -306,10 +262,41 @@ TEESIM_REQUIRED=0
 FUSEHIDE_LSP_DETECTED=0
 FUSEHIDE_INSTALL_REQUESTED=0
 
+if [ "$SKIP_ZYGISK_NEXT" = "1" ]; then
+    UPDATE_ZYGISKSU=0
+    if [ "$UPDATE_HMAOSS" = "1" ] && ! okh_has_active_zygisk_framework; then
+        UPDATE_HMAOSS=0
+        SKIP_HMAOSS_NO_ZYGISK=1
+    fi
+fi
+
+OKH_MANUAL_KMI_LABEL=""
+OKH_MANUAL_KMI_4XX=0
+if ! okh_detect_kmi >/dev/null 2>&1; then
+    if okh_prompt_manual_kmi; then
+        if [ "$OKH_MANUAL_KMI_LABEL" = "4.xx" ]; then
+            OKH_MANUAL_KMI_4XX=1
+            PATHMASK_REQUIRED=0
+            okh_emit "- 已选择 4.xx：PathMask 没有 4.x 载荷，改用 4 系内核的 Hybrid Mount 方法"
+            okh_log "manual KMI selection: 4.xx route (Hybrid Mount)"
+        else
+            _okh_manual_kmi_id=$(okh_manual_kmi_to_id "$OKH_MANUAL_KMI_LABEL") || _okh_manual_kmi_id=""
+            if [ -n "$_okh_manual_kmi_id" ]; then
+                PATHMASK_KMI_OVERRIDE=$_okh_manual_kmi_id
+                export PATHMASK_KMI_OVERRIDE
+                okh_log "manual KMI selection: $OKH_MANUAL_KMI_LABEL -> $_okh_manual_kmi_id"
+            fi
+        fi
+    fi
+fi
+
 printf '%s\n' "$NOMOUNT_MIN_KERNEL" | grep -Eq '^[0-9]+\.[0-9]+$' \
     || okh_fatal "NOMOUNT_MIN_KERNEL 格式应为 主版本.次版本（当前 $NOMOUNT_MIN_KERNEL）"
 _okh_mount=$(okh_mount_for_kernel "$_okh_uname" "$NOMOUNT_MIN_KERNEL") \
     || okh_fatal "无法比较内核版本 $_okh_uname 与分界 $NOMOUNT_MIN_KERNEL"
+if [ "$OKH_MANUAL_KMI_4XX" = "1" ]; then
+    _okh_mount=hybrid_mount
+fi
 MOUNT_ID=""
 MOUNT_REL=""
 MOUNT_LABEL=""
@@ -353,7 +340,7 @@ fi
 # kernel, upstream's installer would abort the whole module installation.
 # Skip NoMount instead and let the remaining modules continue.
 if [ -n "$MOUNT_ID" ] && [ "$MOUNT_ID" = "nomount" ]; then
-    MOUNT_KMI=$(okh_kmi_from_values "$_okh_uname" "$_okh_android_release") || MOUNT_KMI=""
+    MOUNT_KMI=$(okh_detect_kmi) || MOUNT_KMI=""
     _okh_nomount_payload_ok=0
     if [ -n "$MOUNT_KMI" ]; then
         _okh_nomount_listing=$(unzip -l "$OKH_HOME/$MOUNT_REL" 2>/dev/null) || _okh_nomount_listing=""
@@ -600,10 +587,6 @@ fi
     printf 'UPDATE_FUSEHIDE=%s\n' "$UPDATE_FUSEHIDE"
     printf 'FUSEHIDE_LSP_DETECTED=%s\n' "$FUSEHIDE_LSP_DETECTED"
     printf 'FUSEHIDE_INSTALL_REQUESTED=%s\n' "$FUSEHIDE_INSTALL_REQUESTED"
-    printf 'UPDATE_TOOLBOX=%s\n' "$UPDATE_TOOLBOX"
-    printf 'TEE_AUTO_PRESENT=%s\n' "$TEE_AUTO_PRESENT"
-    printf 'TEE_AUTO_UNINSTALL=%s\n' "$TEE_AUTO_UNINSTALL"
-    printf 'TEE_TOOLBOX_CONFIG_WRITES=0\n'
     printf 'MT_MANAGER_FOUND=%s\n' "$MT_MANAGER_BEFORE"
     printf 'MT_MANAGER_PACKAGE=%s\n' "${MT_MANAGER_PACKAGE:-none}"
     printf 'MT_MANAGER_INSTALLED_VERSION_CODE=%s\n' "${MT_MANAGER_INSTALLED_VERSION_CODE:-unknown}"
@@ -616,6 +599,10 @@ fi
     printf 'PIF_REQUIRED=%s\n' "$PIF_REQUIRED"
     printf 'PATHMASK_REQUIRED=%s\n' "$PATHMASK_REQUIRED"
     printf 'PATHMASK_KMI=%s\n' "$PATHMASK_KMI"
+    printf 'KMI_MANUAL_LABEL=%s\n' "$OKH_MANUAL_KMI_LABEL"
+    printf 'KMI_MANUAL_4XX=%s\n' "$OKH_MANUAL_KMI_4XX"
+    printf 'SKIP_ZYGISK_NEXT=%s\n' "$SKIP_ZYGISK_NEXT"
+    printf 'SKIP_HMAOSS_NO_ZYGISK=%s\n' "$SKIP_HMAOSS_NO_ZYGISK"
     printf 'PATHMASK_INSTALLED_VERSION=%s\n' "${PATHMASK_INSTALLED_VERSION:-none}"
     printf 'PATHMASK_PAYLOAD_VERSION=%s\n' "${PATHMASK_PAYLOAD_VERSION:-none}"
     printf 'PATHMASK_ROLLBACK=%s\n' "$PATHMASK_ROLLBACK"
@@ -636,15 +623,14 @@ fi
 
 if [ "$UPDATE_MODE" = "1" ]; then
     printf 'mode=update\nreason=printx-rubbish-installed\n' > "$OKH_STATE_DIR/update_only"
-    OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + UPDATE_FUSEHIDE + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED + UPDATE_TOOLBOX + UPDATE_MOUNT))
 else
     rm -f "$OKH_STATE_DIR/update_only" 2>/dev/null
-    # Fresh mode: ZN + HMA-OSS Zygisk + FuseHide (3), plus mount only
-    # when its payload supports this KMI, Tosya when a unique matching KMI
-    # exists, I/O Hide, TEE_Auto-ToolBox (not under BL guard), PIF,
-    # TEESimulator and PathMask when their gates allow.
-    OKH_TOTAL_STEPS=$((3 + UPDATE_MOUNT + UPDATE_TOOLBOX + PIF_REQUIRED + TEESIM_REQUIRED + PATHMASK_REQUIRED))
 fi
+# Count exactly the ksud installs performed below. PIF/TEE Simulator/FuseHide
+# are embedded (no ksud install).
+# Keep this derived from the final action flags so fresh/update and skipped
+# Zygisk Next / HMA-OSS / PathMask / mount all stay in sync.
+OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + PATHMASK_REQUIRED + UPDATE_MOUNT))
 
 if [ "$UPDATE_MODE" = "1" ] && [ "$FUSEHIDE_LSP_DETECTED" != "1" ] && [ "$FUSEHIDE_INSTALL_REQUESTED" != "1" ]; then
     rm -f "$OKH_STATE_DIR/fusehide_reconfigure" 2>/dev/null
@@ -770,8 +756,12 @@ printf 'LEGACY_UID_SECCOMP_MODULE_MARKED=%s\n' "$_okh_legacy_uidseccomp_module" 
 # and keep going. NyaZygisk shares id zygisksu with Zygisk Next; the following
 # ksud install of Zygisk Next replaces that slot. ReZygisk (id rezygisk) keeps
 # its remove marker and is pruned on the next boot.
-if ! okh_mark_conflicting_zygisk_modules; then
-    okh_fatal "无法标记卸载冲突的 Zygisk 模块，已取消安装"
+if [ "$SKIP_ZYGISK_NEXT" = "0" ]; then
+    if ! okh_mark_conflicting_zygisk_modules; then
+        okh_fatal "无法标记卸载冲突的 Zygisk 模块，已取消安装"
+    fi
+else
+    CONFLICT_ZYGISK_MARKED=""
 fi
 printf 'CONFLICT_ZYGISK_MODULES=%s\n' "${CONFLICT_ZYGISK_MARKED:-none}" >> "$OKH_STATE_DIR/selection.env"
 
@@ -823,22 +813,63 @@ okh_install_one() {
     fi
 }
 
+okh_ensure_hma_manager_app() {
+    _okh_hma_pkg=org.frknkrc44.hma_oss
+    if pm list packages --user 0 "$_okh_hma_pkg" 2>/dev/null | grep -q '^package:'; then
+        okh_emit "- HMA-OSS 管理器已安装"
+        return 0
+    fi
+    _okh_hma_zip="$OKH_HOME/payload/02-hma_oss_zygisk.zip"
+    if [ ! -f "$_okh_hma_zip" ]; then
+        okh_emit "! HMA-OSS 管理器自动安装跳过：找不到 $_okh_hma_zip"
+        return 0
+    fi
+    _okh_hma_tmp="/data/local/tmp/okh-hma-manager.$$.apk"
+    if unzip -p "$_okh_hma_zip" manager.apk > "$_okh_hma_tmp" 2>/dev/null &&
+        [ -s "$_okh_hma_tmp" ]; then
+        chmod 0644 "$_okh_hma_tmp" 2>/dev/null || true
+        # HMA's installer uses a plain `pm install` (no -r / accessible tmp).
+        # Re-try here after the module step so fresh install and updates both
+        # install or upgrade the manager for user 0.
+        if pm install -r -d --user 0 "$_okh_hma_tmp" >/dev/null 2>&1 &&
+            pm list packages --user 0 "$_okh_hma_pkg" 2>/dev/null | grep -q '^package:'; then
+            okh_emit "- HMA-OSS 管理器 APK 已自动安装（user 0）"
+            okh_log "installed HMA-OSS manager APK from embedded payload"
+        else
+            okh_emit "! HMA-OSS 管理器 APK 自动安装失败，请在模块安装后手动安装管理端"
+            okh_log "HMA-OSS manager APK install failed"
+        fi
+        rm -f "$_okh_hma_tmp" 2>/dev/null || true
+    else
+        rm -f "$_okh_hma_tmp" 2>/dev/null || true
+        okh_emit "! HMA-OSS 管理器自动安装跳过：无法提取 manager.apk"
+        okh_log "could not extract HMA-OSS manager.apk"
+    fi
+}
+
 # ---------------------------------------------------------------------------
 # Fresh install: fixed order requested by the user. Update mode: same order,
 # but only already-installed modules are updated; FuseHide is never updated.
 # ---------------------------------------------------------------------------
 if [ "$UPDATE_MODE" = "1" ]; then _okh_action="更新"; else _okh_action="安装"; fi
 
-if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_ZYGISKSU" = "1" ]; then
+if [ "$SKIP_ZYGISK_NEXT" = "1" ]; then
+    okh_emit "- 跳过 Zygisk Next（KernelSU UAPI ${KSU_UAPI_VER:-unknown} < 7，无法安装）"
+    okh_log "skipped Zygisk Next: KernelSU UAPI ${KSU_UAPI_VER:-unknown} < 7"
+elif [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_ZYGISKSU" = "1" ]; then
     okh_begin_step "$_okh_action Zygisk Next"
     okh_install_one zygisksu payload/01-zygisksu.zip "Zygisk Next"
 else
     okh_emit "- 跳过更新 Zygisk Next（当前未安装）"
 fi
 
-if [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_HMAOSS" = "1" ]; then
+if [ "$SKIP_HMAOSS_NO_ZYGISK" = "1" ]; then
+    okh_emit "- 跳过 HMA-OSS Zygisk（Zygisk Next 已因 UAPI < 7 跳过，且没有其他可用 Zygisk 框架）"
+    okh_log "skipped HMA-OSS: no active Zygisk framework after skipping Zygisk Next"
+elif [ "$UPDATE_MODE" = "0" ] || [ "$UPDATE_HMAOSS" = "1" ]; then
     okh_begin_step "$_okh_action HMA-OSS Zygisk"
     okh_install_one hma_oss_zygisk payload/02-hma_oss_zygisk.zip "HMA-OSS Zygisk"
+    okh_ensure_hma_manager_app
 else
     okh_emit "- 跳过更新 HMA-OSS Zygisk（当前未安装）"
 fi
@@ -874,16 +905,6 @@ elif [ "$SKIP_ATTESTATION" = "1" ]; then
 fi
 
 # FuseHide is embedded (hidden Zygisk helper); old payload install block removed.
-
-# The standalone TEE_Auto-ToolBox package is intentionally no longer
-# installed or updated. The local RKP signing page is built into OKH.
-if [ "$TEE_AUTO_UNINSTALL" = "1" ]; then
-    okh_emit "- TEE_Auto-ToolBox：已按确认/默认选择标记卸载；本机 RKP 签发仍由 OKH 内部提供"
-elif [ "$TEE_AUTO_PRESENT" = "1" ]; then
-    okh_emit "- TEE_Auto-ToolBox：已按音量键选择保留；OKH 不再安装或更新它"
-else
-    okh_emit "- TEE_Auto-ToolBox：已停止随 OneStepHidden 安装（RKP 签发已内置）"
-fi
 
 if [ "$UPDATE_MOUNT" = "1" ]; then
     okh_begin_step "$_okh_action 挂载元模块：$MOUNT_LABEL"
@@ -1112,12 +1133,11 @@ if [ "$UPDATE_MODE" = "1" ]; then
     okh_emit " PIF autopif 不会重新执行。"
     if [ "$SKIP_ATTESTATION" = "1" ]; then
         okh_emit " ! BL 回锁保护：即使已安装，也未更新 TEESimulator、PIF、PathMask"
-        okh_emit " ! TEE_Auto-ToolBox 本次未更新，其自动 keybox 状态已停用"
     fi
 else
     okh_emit " 安装和初始配置完成，请重启设备。"
     if [ "$SKIP_ATTESTATION" = "1" ]; then
-        okh_emit " ! BL 回锁保护：TEESimulator、PIF、PathMask 已全部跳过；TEE_Auto-ToolBox 未安装，自动 keybox 已停用"
+        okh_emit " ! BL 回锁保护：TEESimulator、PIF、PathMask 已全部跳过"
     fi
     okh_emit " 首次开机会自动："
     okh_emit "   1) post-fs-data 写入 FuseHide 注入快照"

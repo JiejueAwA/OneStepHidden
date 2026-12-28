@@ -168,7 +168,9 @@ okh_getprop() {
 }
 
 okh_version_triplet() {
-    printf '%s' "$1" | tr -d '\r' | sed -n 's/^[vV]*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\)\(fix[0-9]*\)\{0,1\}$/\1 \2 \3 \4/p' \
+    # GitHub Release tags may carry the 8-character build ID as a suffix,
+    # e.g. v1.0.7-Wp8JRgRQ. It identifies the build, not a different version.
+    printf '%s' "$1" | tr -d '\r' | sed -n 's/^[vV]*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\)\(fix[0-9]*\)\{0,1\}\(-[A-Za-z0-9]\{8\}\)\{0,1\}$/\1 \2 \3 \4/p' \
         | awk '{ rank=0; if (NF >= 4 && $4 != "") { rank=substr($4,4); if (rank == "") rank=1; else rank=rank+1 } print $1, $2, $3, rank }'
 }
 
@@ -296,6 +298,18 @@ okh_is_conflicting_zygisk_module() {
     case "$_okh_text" in
         *nyazygisk*|*rezygisk*) return 0 ;;
     esac
+    return 1
+}
+
+# HMA-OSS has its own "Zygisk framework found" gate. Mirror its directory
+# scan so we can skip HMA instead of letting it abort when a UAPI<7 manager
+# forced Zygisk Next to be skipped.
+okh_has_active_zygisk_framework() {
+    for _okh_zdir in "$OKH_MODULES_DIR"/* "$OKH_MODULES_UPDATE_DIR"/*; do
+        [ -d "$_okh_zdir" ] || continue
+        [ ! -e "$_okh_zdir/disable" ] && [ ! -e "$_okh_zdir/remove" ] || continue
+        [ -n "$(find "$_okh_zdir" -type f -name 'zygiskd*' -print -quit 2>/dev/null)" ] && return 0
+    done
     return 1
 }
 
@@ -548,6 +562,95 @@ okh_detect_kmi() {
     fi
     printf '%s\n' "$_okh_kmi" | grep -Eq '^android[0-9]+-[0-9]+\.[0-9]+$' || return 1
     printf '%s\n' "$_okh_kmi"
+}
+
+# Friendly labels shown by the installer's manual KMI fallback menu.
+okh_manual_kmi_labels() {
+    printf '%s\n' "4.xx" "5.10a12" "5.10a13" "5.15a13" "5.15a14" "6.1a14" "6.6a15" "6.12a16" "6.18a17"
+}
+
+# Convert a manual menu label to the exact PathMask/NoMount KMI payload name.
+# 4.xx is not a KMI: it selects the 4-series kernel route (Hybrid Mount).
+okh_manual_kmi_to_id() {
+    case "$1" in
+        5.10a12|android12-5.10) printf 'android12-5.10\n' ;;
+        5.10a13|android13-5.10) printf 'android13-5.10\n' ;;
+        5.15a13|android13-5.15) printf 'android13-5.15\n' ;;
+        5.15a14|android14-5.15) printf 'android14-5.15\n' ;;
+        6.1a14|android14-6.1) printf 'android14-6.1\n' ;;
+        6.6a15|android15-6.6) printf 'android15-6.6\n' ;;
+        6.12a16|android16-6.12) printf 'android16-6.12\n' ;;
+        6.18a17|android17-6.18) printf 'android17-6.18\n' ;;
+        *) return 1 ;;
+    esac
+}
+
+# Show the 9 user-facing KMI payload choices plus "skip". Volume Up confirms;
+# Volume Down moves to the next item; timeout/unavailable skips. The result is
+# returned in OKH_MANUAL_KMI_LABEL, never on stdout (so prompts stay visible).
+okh_prompt_manual_kmi() {
+    OKH_MANUAL_KMI_LABEL=""
+    if [ -n "${OKH_KMI_CHOICE_TEST:-}" ]; then
+        case "$OKH_KMI_CHOICE_TEST" in
+            4.xx|5.10a12|5.10a13|5.15a13|5.15a14|6.1a14|6.6a15|6.12a16|6.18a17)
+                OKH_MANUAL_KMI_LABEL=$OKH_KMI_CHOICE_TEST
+                return 0
+                ;;
+            *) return 1 ;;
+        esac
+    fi
+
+    _okh_mki_count=0
+    for _okh_mki_label in $(okh_manual_kmi_labels); do
+        _okh_mki_count=$((_okh_mki_count + 1))
+    done
+    _okh_mki_sel=0
+    _okh_mki_presses=0
+    okh_emit ""
+    okh_emit "无法自动识别本机 KMI。请用音量键选择本次要使用的 KMI 载荷："
+    _okh_mki_i=0
+    for _okh_mki_label in $(okh_manual_kmi_labels); do
+        _okh_mki_i=$((_okh_mki_i + 1))
+        okh_emit "  [$_okh_mki_i] $_okh_mki_label"
+    done
+    okh_emit "  [0] 跳过（不手动指定）"
+
+    while :; do
+        if [ "$_okh_mki_sel" = "0" ]; then
+            _okh_mki_label="跳过"
+        else
+            _okh_mki_i=0
+            for _okh_mki_label in $(okh_manual_kmi_labels); do
+                _okh_mki_i=$((_okh_mki_i + 1))
+                [ "$_okh_mki_i" = "$_okh_mki_sel" ] && break
+            done
+        fi
+        okh_emit "- 当前选择：[$_okh_mki_sel] $_okh_mki_label（音量加=确认，音量减=下一项）"
+        _okh_mki_key=$(okh_volume_key_choice "${OKH_VOLUME_TIMEOUT:-30}")
+        case "$_okh_mki_key" in
+            up)
+                if [ "$_okh_mki_sel" = "0" ]; then
+                    okh_emit "- 已跳过手动 KMI 选择"
+                    return 1
+                fi
+                OKH_MANUAL_KMI_LABEL=$_okh_mki_label
+                okh_emit "- 已手动选择 KMI 载荷：$OKH_MANUAL_KMI_LABEL"
+                return 0
+                ;;
+            down)
+                _okh_mki_sel=$(( (_okh_mki_sel + 1) % (_okh_mki_count + 1) ))
+                _okh_mki_presses=$((_okh_mki_presses + 1))
+                if [ "$_okh_mki_presses" -gt "$_okh_mki_count" ]; then
+                    okh_emit "- 已轮询所有选项且未确认，跳过手动 KMI"
+                    return 1
+                fi
+                ;;
+            *)
+                okh_emit "- 未收到有效音量键选择，跳过手动 KMI"
+                return 1
+                ;;
+        esac
+    done
 }
 
 # Tosya's installer selects a KMI from the kernel uname. Reproduce its
@@ -1180,47 +1283,6 @@ okh_apply_mt_manager_choice() {
     okh_emit "- MT2 目录已设置：$_okh_path"
     okh_emit "- 请重新打开 MT 管理器查看新的默认文件目录（原目录旧文件不会自动搬移）"
     okh_log "MT2 path configured package=$_okh_pkg path=$_okh_path"
-    return 0
-}
-
-# TEE_Auto-ToolBox has its own optional auto-keybox feature. Its scripts check
-# these state files under /data/adb/TEE_Auto-ToolBox/rkp. When the fake-relock
-# guard is active, move them aside so that neither the boot hook nor the cron
-# task can provision/install another keybox; restore them only when no guard is
-# active and the user has not already re-created the live state file.
-okh_guard_tee_auto_keybox() {
-    _okh_rkp="$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
-    [ -d "$_okh_rkp" ] || return 0
-    _okh_changed=0
-    for _okh_name in auto_sign auto_sign.pending auto_sign_keybox.xml; do
-        if [ -e "$_okh_rkp/$_okh_name" ]; then
-            if mv -f "$_okh_rkp/$_okh_name" "$_okh_rkp/$_okh_name.disabled-by-onekeyhidden" 2>/dev/null; then
-                _okh_changed=$((_okh_changed + 1))
-            fi
-        fi
-    done
-    if [ "$_okh_changed" -gt 0 ]; then
-        okh_emit "- 伪回锁保护：已停用 TEE_Auto-ToolBox 的自动 keybox（$_okh_changed 个状态文件移到 *.disabled-by-onekeyhidden）"
-        okh_log "BL relock guard: disabled TEE_Auto-ToolBox auto keybox state files=$_okh_changed"
-    fi
-    return 0
-}
-
-okh_restore_tee_auto_keybox() {
-    _okh_rkp="$OKH_ADB_DIR/TEE_Auto-ToolBox/rkp"
-    [ -d "$_okh_rkp" ] || return 0
-    _okh_changed=0
-    for _okh_name in auto_sign auto_sign.pending auto_sign_keybox.xml; do
-        if [ -e "$_okh_rkp/$_okh_name.disabled-by-onekeyhidden" ] && [ ! -e "$_okh_rkp/$_okh_name" ]; then
-            if mv -f "$_okh_rkp/$_okh_name.disabled-by-onekeyhidden" "$_okh_rkp/$_okh_name" 2>/dev/null; then
-                _okh_changed=$((_okh_changed + 1))
-            fi
-        fi
-    done
-    if [ "$_okh_changed" -gt 0 ]; then
-        okh_emit "- 伪回锁保护已解除：恢复 TEE_Auto-ToolBox 的 $_okh_changed 个自动 keybox 状态文件"
-        okh_log "BL relock guard cleared: restored TEE_Auto-ToolBox auto keybox state files=$_okh_changed"
-    fi
     return 0
 }
 

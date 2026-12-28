@@ -67,7 +67,7 @@ check("snapshot_version" not in app, "app: ordinary saved config has no snapshot
 check(set(snapshot) == set(app) | {"snapshot_version"}, "both FuseHide preference files contain the same config keys")
 
 manifest = build.verify_payload()
-check(len(manifest) == 14, "payload manifest covers all 14 bundled child payloads")
+check(len(manifest) == 14, "payload manifest covers all 14 bundled payloads including the FuseHide manager APK")
 check(set(manifest) == build.REQUIRED_PAYLOAD, "payload file set is exactly the intended release set")
 source_prop = build.read_module_prop()
 check(source_prop.get("id") == "onekeyhidden", "module id stays onekeyhidden")
@@ -76,12 +76,22 @@ check(source_prop.get("author") == "ds & d3Ck", "module author is ds & d3Ck")
 check(bool(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:fix[0-9]*)?", source_prop.get("version", ""))), "module version has vX.Y.Z or vX.Y.Zfix format")
 check(source_prop.get("versionCode", "").isdigit() and int(source_prop.get("versionCode", "0")) > 0, "module versionCode is a positive integer")
 
+source_common = (ROOT / "src/bin/common.sh").read_text(encoding="utf-8")
+source_customize = (ROOT / "src/customize.sh").read_text(encoding="utf-8")
+source_webui = (ROOT / "src/bin/webui.sh").read_text(encoding="utf-8")
+check(source_prop.get("version") == "v1.0.7fix", "v1.0.7fix version bump is present")
+check("A-Za-z0-9]\\{8\\}" in source_common and "okh_compare_versions" in source_common, "Release build-ID suffix is tolerated by the version comparator")
+check("OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + PATHMASK_REQUIRED + UPDATE_MOUNT))" in source_customize, "installer step total equals actual install actions")
+check("SKIP_ZYGISK_NEXT" in source_customize and "SKIP_HMAOSS_NO_ZYGISK" in source_customize and "KSU_UAPI_VER" in source_customize, "UAPI <7 skips Zygisk Next and dependent HMA-OSS")
+check("okh_prompt_manual_kmi" in source_customize and "okh_manual_kmi_to_id" in source_common, "manual KMI payload chooser is wired")
+check("payload/fusehide-manager.apk" in source_webui and (ROOT / "payload/fusehide-manager.apk").is_file(), "FuseHide manager APK payload is used by the action handler")
+check("okh_ensure_hma_manager_app" in source_customize and "pm install -r -d --user 0" in source_customize, "HMA-OSS manager APK post-install fallback is present")
+
 flat_expected = {
     "01-zygisksu.zip": "zygisksu",
     "02-hma_oss_zygisk.zip": "hma_oss_zygisk",
     "08-nomount.zip": "nomount",
     "09-hybrid_mount.zip": "hybrid_mount",
-    "10-tee_auto_toolbox.zip": "TEE_Auto-ToolBox",
 }
 for rel, expected_id in flat_expected.items():
     with ZipFile(ROOT / "payload" / rel) as archive:
@@ -100,11 +110,6 @@ with ZipFile(ROOT / "payload" / "02-hma_oss_zygisk.zip") as archive:
     check("manager.apk" in hma_names, "HMA-OSS payload still contains its desktop manager APK")
     check("customize.d/35-install-manager-app.sh" in hma_names, "HMA-OSS fresh install keeps its manager-app installer")
     check("pm install --user" in hma_manager and "manager.apk" in hma_manager, "HMA-OSS manager app install step is not blocked or rewritten")
-
-with ZipFile(ROOT / "payload" / "10-tee_auto_toolbox.zip") as archive:
-    prop = archive.read("module.prop").decode("utf-8")
-    check("versionCode=20261201" in prop, "TEE_Auto-ToolBox payload is the v1.0 build")
-    check("customize.sh" in archive.namelist(), "TEE_Auto-ToolBox payload is installed as a normal module")
 
 with ZipFile(ROOT / "payload" / "pathmask" / "android16-6.12_pathmask-ksu.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")

@@ -1,18 +1,20 @@
-# d3Ck's OneStepHidden v1.0.7
+# d3Ck's OneStepHidden v1.0.7fix
 
-作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10008` ｜ 本地项目目录：`OneKeyHidden/`
+简体中文 | [繁體中文（香港）](README.zh_HK.md) | [English](README.en_US.md)
+
+作者：**ds & d3Ck** ｜ 模块 ID：`onekeyhidden` ｜ versionCode：`10009` ｜ Build：`MavBPwEP` ｜ 本地项目目录：`OneKeyHidden/`
 
 给 **KernelSU / SukiSU（及其 KSU 分支）** 用的一键安装、配置模块。把下面的 ZIP 当成普通模块刷入，重启一次；首次开机后它会自己完成 PIF 联网配置和 FuseHide 首次注入配置。
 
-**默认版（不内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.7.zip`（校验值在旁边的 `.sha256`）
-**withMT 内置版（额外内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.7-withMT.zip`（校验值在旁边的 `.sha256`）
+**默认版（不内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.7fix.zip`（校验值在旁边的 `.sha256`）
+**withMT 内置版（额外内置 MT 管理器 APK）：** `dist/OneStepHidden-v1.0.7fix-withMT.zip`（校验值在旁边的 `.sha256`）
 两个包都包含 OneStepHidden 和所有常规子模块，只有是否内置 MT 管理器 APK 不同；`payload/` 是已经打进 ZIP 的原始模块包，**不要单独解压或刷 `payload/` 里的 ZIP**。
 
 国内网盘转存：[https://d3ck.lanzouw.com/b0xxu033i](https://d3ck.lanzouw.com/b0xxu033i)，密码：`d3ck`。
 
 ## 使用
 
-1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.7.zip`；已安装旧版的话也可直接在管理器里检查更新到 v1.0.7。
+1. 在已 root 的 KernelSU / SukiSU 管理器中，选择「模块 → 安装」，刷入 `dist/OneStepHidden-v1.0.7fix.zip`；已安装旧版的话也可直接在管理器里检查更新到 v1.0.7fix。
 2. 等安装脚本输出「安装和初始配置完成」，**重启设备**。本模块不会自动重启。
 3. 重启后保持联网一小会儿，让 PIF 后台任务拉取最新随机模板；它不会弹窗，也不会阻塞开机。
 4. 查看 `/data/adb/onekeyhidden/selection.env` 可确认本机条件和选择结果；查看 `install.log` / `pif.log` 可排查失败。
@@ -45,7 +47,7 @@
 | 10 | TEE_Auto-ToolBox | v1.0（versionCode 20261201） | 通常始终安装/更新；**BL 回锁保护命中时跳过**；只装不配置，由用户自行探索 |
 | 11 | NoMount 或 Hybrid Mount | NoMount v2.4.0 (875) / Hybrid Mount 6.2.6 | **条件选择**，二选一；始终放在最后安装 |
 
-> v1.0.7 已把 Tosya、I/O Hide、Printx_Rubbish 合并为 OneKeyHidden 的内置运行时，不再作为独立子模块安装；首次升级会删除旧 `/data/adb/modules/{tosya,zygisk_iohide,Printx_Rubbish}` 及旧配置数据。下文仍提到这三个旧子模块通过 `ksud module install` 安装的段落，只适用于 v1.0.6 及以前。
+> v1.0.7fix 已把 Tosya、I/O Hide、Printx_Rubbish 合并为 OneKeyHidden 的内置运行时，不再作为独立子模块安装；首次升级会删除旧 `/data/adb/modules/{tosya,zygisk_iohide,Printx_Rubbish}` 及旧配置数据。下文仍提到这三个旧子模块通过 `ksud module install` 安装的段落，只适用于 v1.0.6 及以前。
 
 
 > **Tosya 自签名源码构建**：从 `Rouyashiki/Tosya` 的 `v0.8.0` tag（commit `5a955e7fc00faa0f4964da5d43cdd1c3098614b0`）拉源码。Viola/tosya-sync 的 module-dir 校验与默认路径均改为 `internal/tosya`；用 NDK r30 重编并 strip 两个用户态程序；9 个 `.ko` 用官方 `ddk-min-20261202` 的 9 套 DDK 环境重建，全部内嵌新 Viola loader digest，最后用一次性 P-521 dev 子密钥（`6E49B609D961AB28891F6985D303152F452AA29B`）重签 manifest（dev profile，`Tosya (Development)`、`v0.8.0-okh-10220-dev`、versionCode 10220）。安装仍生成 `internal/tosya/module.prop.orig`；`post-fs-data.sh`、`service.sh` 直接运行 `internal/tosya` 脚本，不再需要 mount namespace 兼容。
@@ -94,7 +96,7 @@ https://api.github.com/repos/JiejueAwA/OneStepHidden/releases/latest
 - **withMT 内置版**：`OneStepHidden-<版本>-withMT.zip` 内含 `mt/MT2.26.13.apk`（与官网文件同 SHA-256），选“是”时直接使用包内 APK，完全离线；同样先校验哈希再安装。默认版 ZIP 不包含任何 `mt/` 文件。
 - MT 相关操作在主安装/配置末尾执行；下载失败、哈希不匹配、`pm install` 失败或偏好写入失败都只警告并继续完成 OneStepHidden 安装。结果记录在 `selection.env` 的 `MT_MANAGER_FOUND`、`MT_MANAGER_PACKAGE`、`MT_MANAGER_CHOICE`、`MT_MANAGER_ACTION`、`MT_MANAGER_RESULT`、`MT2_PATH`。
 
-## WebUI（v1.0.7 待发布）
+## WebUI（v1.0.7fix）
 
 - 模块提供 `webroot/index.html`、`webroot/style.css`、`webroot/app.js`，KernelSU / SukiSU 管理器会显示 **WebUI** 入口。界面按 Miuix 官方组件与色板重做：**主页 / 配置 / 设置** 三页；手机端使用底部 GlassNavigationBar，平板/宽屏使用 GlassNavigationRail（展开为左侧 12dp 起始、250dp 宽、20dp 圆角悬浮玻璃面板，收起为顶部居中的 44dp 高、38dp 行高纯文字胶囊，开关占前置槽位、图标隐藏、槽位按标签宽度分配，300ms `cubic-bezier(.4,0,.2,1)`）。底部导航、rail 和主题分段滑块均支持按住拖动、松手选中：指示胶囊按 Miuix 双边缘弹簧（leading `damping .7 / response .4s`，trailing `.75 / .5s`，拖动跟随 `1 / .15s`）连续移动，带同项拖尾拉伸和跨项切换回弹；按住时按 `glassPressScale` 缩小到 0.9。rail 展开态拖动限制在首尾目标行范围内，越界按 25% → 5% → 1% 的 24px 分段阻尼并封顶，松手由弹簧回位。
 - **玻璃材质**：页面使用主题纯色背景（临时验货用 `bg.jpg` 已移除）。所有卡片（主页状态大卡（Frosted Glass 底 + 状态主题色 60% 不透明度遮罩，文字+圆点表达状态）、主页信息卡、配置设置卡、设置页 glass 卡片、主题分段轨道）、底部导航栏、导航 rail 和语言列表统一使用 JS 注入的实时 Frosted Glass（参照 liquid-glass.ybouane.com 的 Frosted Glass 预设）：实时 `backdrop-filter: blur(10px) saturate(125%) brightness(1.03)`、主题 tint 和柔和投影；**不含 6% 缩放折射环、2% 放大、Xiaomi blur80、RGB 色散/彩边，也不带细描边**。全部由浏览器实时采样，不依赖截屏或静态渐变。
@@ -357,7 +359,7 @@ FuseHide 有 LSPosed/libxposed（安装 APK 后在 LSPosed 启用）和独立 Zy
    ```sh
    git init -b main
    git add .
-   git commit -m "release: d3Ck's OneStepHidden v1.0.7"
+   git commit -m "release: d3Ck's OneStepHidden v1.0.7fix"
    git remote add origin https://github.com/OWNER/REPO.git
    git push -u origin main
    ```
@@ -498,7 +500,27 @@ OneStepHidden 不需要把上述管理器 APK 打进自己的包里，所以任�
 
 ## 已验证与未验证
 
-- 已在本机对照随附 2026-12-18 各原始 ZIP 的安装脚本、服务脚本和源码核实配置路径/字段：Zygisk Next WebUI 的读取逻辑、TEESimulator-RS 的 `soter_*` 标志、PIF 的 `autopif.sh`/`pif.prop`/`zygisk.cpp`、FuseHide 的 `HideConfigStore.kt`/`HideConfig.kt`/`core/state.hpp`，以及 KernelSU 的 `ksud module install` 流程。
-- 已在 Windows Git Bash 上用假的 `ksud`、`getprop`、`uname`、`chown`、`chcon`、`restorecon` 和假 `/data` 跑通完整编排与失败分支；真实载荷仍参与校验和解包。
-- 真实仓库 `JiejueAwA/OneStepHidden` 已启用 Workflow 写权限和不可变 Release；`v1.0.0`、`v1.0.1`、`v1.0.2` 已通过 GitHub Actions 完成构建、测试、Release 发布和 `release-meta/update.json` 更新，并经发布资产 SHA-256 与 ZIP 内 `updateJson` 校验。`v1.0.2` 的 keybox 启动自动更新默认关闭、TEE_Auto-ToolBox、MT 管理器音量键/官网下载/withMT 逻辑已在本机单元与模拟安装测试中验证。
-- **没有连接真实 Android 设备做刷入/重启实测。** 真机上 HMA-OSS 的 `pm install`、NoMount 的内核 LKM 加载、PIF 访问官网的实时结果以及不同 ROM 的 MediaProvider SELinux 行为可能各有差异；首次真机使用请保留日志，并确保有可恢复的 boot 镜像。
+以下机型均已用 OneStepHidden v1.0.7fix 完成真机实测并全部通过：
+
+| 机型 | 系统 | 内核 |
+| --- | --- | --- |
+| Xiaomi 10 Pro | Android 16 (ColorOS 16.0.5) | 4.19 |
+| Xiaomi 10 Pro | Android 15 / 16 / 17 (HyperOS 2 / 3 / 4) | 4.19 |
+| Xiaomi 12 | Android 15 (HyperOS 3) | 5.10 (android12) |
+| Xiaomi 13 | Android 17 (HyperOS 4.0.100.2) | 5.15 (android13, unofficial) |
+| Xiaomi 13 | Android 16 (HyperOS 3) | 5.15 (android13, official) |
+| Xiaomi 15 | Android 17 (HyperOS 4) | 6.6 (android15) |
+| Redmi K50 Gaming | Android 15 (HyperOS 3) | 5.10 (android12) |
+| Redmi K70 | Android 16 (HyperOS 3) | 5.15 (android13) |
+| Redmi K80 | Android 17 (HyperOS 4) | 6.1 (android14) |
+| Redmi KPad 1 | Android 16 (HyperOS 3) / Android 17 (HyperOS 4) | 6.6 (android15) |
+| Redmi KPad 2 | Android 16 (HyperOS 3) / Android 17 (HyperOS 4) | 6.12 (android16) |
+| Redmi K90 | Android 17 (HyperOS 4) | 6.6 (android15) |
+| Redmi K90 Max | Android 16 (HyperOS 3) / Android 17 (HyperOS 4) | 6.12 |
+| OnePlus Ace Pro / Ace 2 / Ace 2V | Android 15 (ColorOS 15) | 5.10 (android12) |
+| OnePlus Ace 3 Pro / Ace 5 | Android 16 (ColorOS 16.0.0–16.0.10) | 6.1 |
+| OnePlus Ace 2 Pro / Ace 3 / OPPO Find X6 Pro | Android 15 (ColorOS 15) / Android 16 (ColorOS 16) | 5.15 (android13) |
+| OnePlus Ace 5 Pro / Ace 6 / Ace 7 | Android 16 (all ColorOS 16) / Android 17 (ColorOS 17) | — |
+| OnePlus Ace 6T / Ace 7 Pro / OnePlus 15 | Android 16 (all ColorOS 16) / Android 17 (ColorOS 17) | — |
+
+未验证：上表之外的机型、系统版本与内核组合尚未逐一真机验证。首次使用请保留日志，并确保有可恢复的 boot 镜像。

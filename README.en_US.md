@@ -45,21 +45,21 @@ The following devices have passed real-device testing with OneStepHidden v1.0.7f
 | --- | --- | --- |
 | Xiaomi 10 Pro | Android 16 (ColorOS 16.0.5) | 4.19 |
 | Xiaomi 10 Pro | Android 15 / 16 / 17 (HyperOS 2 / 3 / 4) | 4.19 |
-| Xiaomi 12 | Android 15 (HyperOS 3) | 5.10 (android12) |
-| Xiaomi 13 | Android 17 (HyperOS 4.0.100.2) | 5.15 (android13, unofficial) |
-| Xiaomi 13 | Android 16 (HyperOS 3) | 5.15 (android13, official) |
-| Xiaomi 15 | Android 17 (HyperOS 4) | 6.6 (android15) |
-| Redmi K50 Gaming | Android 15 (HyperOS 3) | 5.10 (android12) |
-| Redmi K70 | Android 16 (HyperOS 3) | 5.15 (android13) |
-| Redmi K80 | Android 17 (HyperOS 4) | 6.1 (android14) |
-| Redmi KPad 1 | Android 16 (HyperOS 3) / Android 17 (HyperOS 4) | 6.6 (android15) |
-| Redmi KPad 2 | Android 16 (HyperOS 3) / Android 17 (HyperOS 4) | 6.12 (android16) |
-| Redmi K90 | Android 17 (HyperOS 4) | 6.6 (android15) |
-| Redmi K90 Max | Android 16 (HyperOS 3) / Android 17 (HyperOS 4) | 6.12 |
-| OnePlus Ace Pro / Ace 2 / Ace 2V | Android 15 (ColorOS 15) | 5.10 (android12) |
-| OnePlus Ace 3 Pro / Ace 5 | Android 16 (ColorOS 16.0.0–16.0.10) | 6.1 |
-| OnePlus Ace 2 Pro / Ace 3 / OPPO Find X6 Pro | Android 15 (ColorOS 15) / Android 16 (ColorOS 16) | 5.15 (android13) |
-| OnePlus Ace 5 Pro / Ace 6 / Ace 7 | Android 16 (all ColorOS 16) / Android 17 (ColorOS 17) | — |
-| OnePlus Ace 6T / Ace 7 Pro / OnePlus 15 | Android 16 (all ColorOS 16) / Android 17 (ColorOS 17) | — |
+| Xiaomi 12 | Android 15 (HyperOS 3) | 5.10a12 |
+| Xiaomi 13 | Android 17 (HyperOS 4.0.100.2) | 5.15a13 (unofficial) |
+| Xiaomi 13 | Android 16 (HyperOS 3) | 5.15a13 (official) |
+| Xiaomi 15 | Android 17 (HyperOS 4) | 6.6a15 |
+| Redmi K50 Gaming | Android 15 (HyperOS 3) | 5.10a12 |
+| Redmi K70 | Android 16 (HyperOS 3) | 5.15a13 |
+| Redmi K80 | Android 17 (HyperOS 4) | 6.1a14 |
+| Redmi KPad 1 | Android 16 (HyperOS 3) / Android 17 (HyperOS 4) | 6.6a15 |
+| Redmi KPad 2 | Android 16 (HyperOS 3) / Android 17 (HyperOS 4) | 6.12a16 |
+| Redmi K90 | Android 17 (HyperOS 4) | 6.6a15 |
+| Redmi K90 Max | Android 16 (HyperOS 3) / Android 17 (HyperOS 4) | 6.12a16 |
+| OnePlus Ace Pro / Ace 2 / Ace 2V | Android 15 (ColorOS 15) | 5.10a12 |
+| OnePlus Ace 3 Pro / Ace 5 | Android 16 (ColorOS 16.0.0–16.0.10) | 6.1a14 |
+| OnePlus Ace 2 Pro / Ace 3 / OPPO Find X6 Pro | Android 15 (ColorOS 15) / Android 16 (ColorOS 16) | 5.15a13 |
+| OnePlus Ace 5 Pro / Ace 6 / Ace 7 | Android 16 (all ColorOS 16) / Android 17 (ColorOS 17) | 6.6a15 |
+| OnePlus Ace 6T / Ace 7 Pro / OnePlus 15 | Android 16 (all ColorOS 16) / Android 17 (ColorOS 17) | 6.12a16 |
 
 Unverified: device, OS and kernel combinations not listed above have not been individually tested on a physical device. Keep installation logs on first use and ensure a recoverable boot image is available.

@@ -3,6 +3,7 @@
 ## v1.0.7fix
 
 - **修复版本判断误报**：兼容 `v1.0.7-Wp8JRgRQ` 这类带 8 位 Build 后缀的 GitHub Release tag，`v1.0.7`、`v1.0.7fix` 与对应的带后缀 tag 会按同一版本比较，不再出现「低于 GitHub 最新 Release」或一直显示「检测版本」。
+- **修复 /data/adb/modules 为 777 时 Tosya 无法加载**：Viola 的加载链接会拒绝 group/world-writable 的路径，常见报错为 `viola: load: Permission denied (-13)`（退出码 4，而 `verify` 仍能通过）。安装时及每次开机 post-fs-data（Tosya 加载前）若检测到 root 拥有的 `/data/adb/modules` 带组/全局写权限，会自动改为 755，并在日志记录修复；正常权限设备不改动。
 - **修复安装步骤计数异常**：目标步骤改为严格按本次实际执行的 ksud 安装动作计算（Zygisk Next、HMA-OSS、PathMask、挂载元模块）；移除已内置/停装模块的遗留计数后，不再提示「实际安装模块 3，目标安装模块 4」。
 - **KMI 无法识别时手动选择载荷**：无法自动读取 KMI 时用音量键选择 `4.xx`、`5.10a12`、`5.10a13`、`5.15a13`、`5.15a14`、`6.1a14`、`6.6a15`、`6.12a16`、`6.18a17` 或跳过；选择结果会用于匹配 PathMask / NoMount。选 `4.xx` 时不安装 PathMask，走 4 系内核的 Hybrid Mount 方式。音量加＝确认，音量减＝下一项，超时跳过。
 - **KernelSU UAPI < 7 时自动跳过 Zygisk Next**：不让 Zygisk Next 安装器因 UAPI 不足中断整个安装；若没有其他可用的 Zygisk 框架，也自动跳过依赖 Zygisk 的 HMA-OSS。

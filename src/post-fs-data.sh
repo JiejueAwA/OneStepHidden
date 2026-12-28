@@ -9,6 +9,7 @@ export OKH_HOME
 . "$MODDIR/bin/fusehide.sh"
 
 [ -f "$OKH_STATE_DIR/install.complete" ] || exit 0
+okh_fix_modules_dir_permissions
 
 # Embedded Play Integrity Fix: only its original boot scripts are used; the
 # Zygisk library is staged in a metadata-less helper directory. Keep this

@@ -713,6 +713,31 @@ okh_kernel_is_legacy() {
     return 1
 }
 
+# Viola's module-loading path rejects a world- or group-writable modules dir
+# (open_directory(enforce_ownership=1)). Some root environments ship
+# /data/adb/modules as 0777; Tosya then fails with load: Permission denied
+# (-13), exit 4 even though its signature verification passed. Repair only the
+# known root-owned directory and leave all other permissions alone.
+okh_fix_modules_dir_permissions() {
+    [ "$OKH_ADB_DIR" = "/data/adb" ] || return 0
+    [ -d "$OKH_MODULES_DIR" ] || return 0
+    _okh_fixmod_owner=$(stat -c '%u' "$OKH_MODULES_DIR" 2>/dev/null) || return 0
+    [ "$_okh_fixmod_owner" = "0" ] || return 0
+    _okh_fixmod_mode=$(stat -c '%a' "$OKH_MODULES_DIR" 2>/dev/null) || return 0
+    case "$_okh_fixmod_mode" in ''|*[!0-7]*) return 0 ;; esac
+    if [ $((0$_okh_fixmod_mode & 0022)) -ne 0 ]; then
+        if chmod go-w "$OKH_MODULES_DIR" 2>/dev/null; then
+            _okh_fixmod_new=$(stat -c '%a' "$OKH_MODULES_DIR" 2>/dev/null)
+            okh_emit "- 修复 /data/adb/modules 权限：${_okh_fixmod_mode} -> ${_okh_fixmod_new:-755}（Tosya / Viola 必需）"
+            okh_log "fixed /data/adb/modules permissions $_okh_fixmod_mode -> ${_okh_fixmod_new:-755} for Viola"
+        else
+            okh_emit "! 无法修复 /data/adb/modules 权限；Tosya 可能无法加载"
+            okh_log "failed to repair /data/adb/modules permissions"
+        fi
+    fi
+    return 0
+}
+
 okh_mount_for_kernel() {
     _okh_kernel=$(okh_kernel_major_minor "$1")
     _okh_threshold=$(okh_kernel_major_minor "$2")

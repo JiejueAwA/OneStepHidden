@@ -132,6 +132,7 @@ okh_emit ""
 okh_emit "- 校验内置载荷（SHA-256）..."
 okh_verify_all_payloads || okh_fatal "内置载荷校验失败；请重新复制完整的 OneStepHidden ZIP 后再安装"
 okh_emit "- 内置载荷校验通过"
+okh_fix_modules_dir_permissions
 
 KSUD=${KSUD_BIN:-}
 if [ -z "$KSUD" ] || [ ! -x "$KSUD" ]; then

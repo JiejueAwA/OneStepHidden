@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.8
+
+- 更新内置 **Zygisk Next** 到 `1.5.4 (905-8e766fa-release)`，版本码 `905`；同步 `01-zygisksu.zip` 与 `payload/SHA256SUMS`。
+- 更新内置 **NoMount** 到 `v2.4.1 (900)`，版本码 `900`；同步 `08-nomount.zip` 与 `payload/SHA256SUMS`。
+
 ## v1.0.7fix
 
 - **修复版本判断误报**：兼容 `v1.0.7-Wp8JRgRQ` 这类带 8 位 Build 后缀的 GitHub Release tag，`v1.0.7`、`v1.0.7fix` 与对应的带后缀 tag 会按同一版本比较，不再出现「低于 GitHub 最新 Release」或一直显示「检测版本」。

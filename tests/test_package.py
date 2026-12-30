@@ -79,7 +79,7 @@ check(source_prop.get("versionCode", "").isdigit() and int(source_prop.get("vers
 source_common = (ROOT / "src/bin/common.sh").read_text(encoding="utf-8")
 source_customize = (ROOT / "src/customize.sh").read_text(encoding="utf-8")
 source_webui = (ROOT / "src/bin/webui.sh").read_text(encoding="utf-8")
-check(source_prop.get("version") == "v1.0.7fix", "v1.0.7fix version bump is present")
+check(source_prop.get("version") == "v1.0.8", "v1.0.8 version bump is present")
 check("A-Za-z0-9]\\{8\\}" in source_common and "okh_compare_versions" in source_common, "Release build-ID suffix is tolerated by the version comparator")
 check("OKH_TOTAL_STEPS=$((UPDATE_ZYGISKSU + UPDATE_HMAOSS + PATHMASK_REQUIRED + UPDATE_MOUNT))" in source_customize, "installer step total equals actual install actions")
 check("SKIP_ZYGISK_NEXT" in source_customize and "SKIP_HMAOSS_NO_ZYGISK" in source_customize and "KSU_UAPI_VER" in source_customize, "UAPI <7 skips Zygisk Next and dependent HMA-OSS")
@@ -101,8 +101,8 @@ for rel, expected_id in flat_expected.items():
 
 with ZipFile(ROOT / "payload" / "08-nomount.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
-    check("version=v2.4.0 (875)" in prop, "NoMount payload is the v2.4.0 (875) release")
-    check("versionCode=875" in prop, "NoMount payload versionCode is 875")
+    check("version=v2.4.1 (900)" in prop, "NoMount payload is the v2.4.1 (900) release")
+    check("versionCode=900" in prop, "NoMount payload versionCode is 900")
 
 with ZipFile(ROOT / "payload" / "02-hma_oss_zygisk.zip") as archive:
     hma_names = archive.namelist()
@@ -118,8 +118,8 @@ check(prop.count("version=2.8.3") == 1, "PathMask payload is rolled back to 2.8.
 
 with ZipFile(ROOT / "payload" / "01-zygisksu.zip") as archive:
     prop = archive.read("module.prop").decode("utf-8")
-    check("versionCode=903" in prop and "903-ee759c9-release" in prop, "Zygisk Next payload is the official 903 CI build")
-    check(manifest["01-zygisksu.zip"] == "df8671f710678f57d72e9b2750200aefa8b5e4c9e0b6cca77ef571a8734560ec", "Zygisk Next 903 hash matches the official CI release digest")
+    check("versionCode=905" in prop and "905-8e766fa-release" in prop, "Zygisk Next payload is the official 905 CI build")
+    check(manifest["01-zygisksu.zip"] == "da8a16694d02d0670651d67e7f3398c260ded3bd7a7f15bdb575e5decc508cfa", "Zygisk Next 905 hash matches the official CI release digest")
 
 tosya_dir = ROOT / "src" / "internal" / "tosya"
 tosya_prop = (tosya_dir / "module.prop").read_text(encoding="utf-8")
